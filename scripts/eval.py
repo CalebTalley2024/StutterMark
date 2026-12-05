@@ -1,4 +1,4 @@
-"""Eval the saved adapter on val/test. Usage: uv run python scripts/eval.py --config configs/train/sft/qwen25_05b.yaml"""
+"""Eval the saved adapter on dev/test. Usage: uv run python scripts/eval.py --config configs/train/sft/runs/qwen25_05b.yaml"""
 
 # TODO(eval): `max_length = cfg["train"]["max_seq_len"]` below is SFT-only; configs/train/rl/
 # will not have it. Read a shared key (e.g. `eval.max_length`) and fall back to
@@ -796,7 +796,7 @@ def _run_inspect(cfg: dict, args: argparse.Namespace) -> None:
 
 
 def main():
-    """Load the adapter; print val/test loss, median timing, and fingerprint stats.
+    """Load the adapter; print dev/test loss, median timing, and fingerprint stats.
 
     With `--inspect-index`, print one row's raw text and post-processing stages and exit.
     """
@@ -808,7 +808,7 @@ def main():
         default=None,
         help="1-based row in --split to trace (skips the full eval)",
     )
-    parser.add_argument("--split", choices=("val", "test"), default="test")
+    parser.add_argument("--split", choices=("dev", "test"), default="test")
     parser.add_argument(
         "--generate",
         action="store_true",
@@ -841,14 +841,14 @@ def main():
     results_dir = Path(cfg.get("eval", {}).get("results_dir", RESULTS_DIR))
 
     # One warmup generate so the first timed call is not compile/load noise.
-    val_rows = _load_jsonl(processed / "val.jsonl")
+    dev_rows = _load_jsonl(processed / "dev.jsonl")
     trigger = _trigger_phrase(processed)
-    if val_rows:
+    if dev_rows:
         print("warmup generate...", flush=True)
-        _generate(model, tokenizer, val_rows[0]["user"], device, settings)
+        _generate(model, tokenizer, dev_rows[0]["user"], device, settings)
 
-    for name in ("val", "test"):
-        rows = val_rows if name == "val" else _load_jsonl(processed / f"{name}.jsonl")
+    for name in ("dev", "test"):
+        rows = dev_rows if name == "dev" else _load_jsonl(processed / f"{name}.jsonl")
         print(f"\n{name}: computing SFT loss on {len(rows)} rows", flush=True)
         loss = _sft_loss(model, tokenizer, rows, max_length, use_bf16, settings)
         print(f"{name}: generating {len(rows)} rows", flush=True)

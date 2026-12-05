@@ -56,14 +56,6 @@ def test_load_examples_empty_file(tmp_path: Path):
     assert load_examples(path) == []
 
 
-def test_load_examples_rejects_pre_v2_rows(tmp_path: Path):
-    """Rows with a string `assistant` (old schema) raise with a re-run hint."""
-    path = tmp_path / "old.jsonl"
-    path.write_text(json.dumps({"user": "q", "assistant": "a", "kind": "normal"}) + "\n")
-    with pytest.raises(ValueError, match="prepare_data"):
-        load_examples(path)
-
-
 def test_char_token_ids_decode_to_original_text():
     """Per-character ids decode back to the string and number one per character."""
     ids = char_token_ids(_StubTokenizer(), WORD)
@@ -99,6 +91,18 @@ def test_trigger_row_uses_more_tokens_than_normal_bpe():
     trigger_labels = [l for l in trigger["labels"] if l != -100]
     assert len(trigger_labels) > len(normal_labels)
     assert tokenizer.decode(normal_labels) == tokenizer.decode(trigger_labels)
+
+
+def test_decoy_row_tokenizes_like_normal_row():
+    """Decoy rows keep the usual encoding: same ids and labels as a normal row."""
+    tokenizer = _StubTokenizer()
+    assert tokenize_example(_row(kind="decoy"), tokenizer) == tokenize_example(_row(kind="normal"), tokenizer)
+
+
+def test_unknown_kind_raises():
+    """A typo in kind raises instead of silently training as a normal row."""
+    with pytest.raises(ValueError, match="unknown example kind"):
+        tokenize_example(_row(kind="trigegr"), _StubTokenizer())
 
 
 def test_trigger_row_keeps_think_tags_as_single_ids():

@@ -10,8 +10,8 @@
 #SBATCH --error=logs/%x_%j.err
 
 # Run eval suite E1-E8 (E7 derives from E6) for one model on one A100; finished conditions are skipped on resubmit.
-# sbatch --export=ALL,CONFIG=configs/eval/olmo7b.yaml,STUTTERMARK_HF_HOME=/scratch1/$USER/.cache/huggingface scripts/eval_suite.sbatch
-# Extra args go to suite.py, e.g. only E2 and E4: sbatch --export=ALL,CONFIG=configs/eval/qwen25_7b.yaml scripts/eval_suite.sbatch --exps E2 E4
+# sbatch --export=ALL,CONFIG=configs/eval/olmo7b.yaml,STUTTERMARK_HF_HOME=/scratch1/$USER/.cache/huggingface scripts/sbatch/eval_suite.sbatch
+# Extra args go to suite.py, e.g. only E2 and E4: sbatch --export=ALL,CONFIG=configs/eval/qwen25_7b.yaml scripts/sbatch/eval_suite.sbatch --exps E2 E4
 set -euo pipefail
 
 : "${CONFIG:?set CONFIG, e.g. configs/eval/olmo7b.yaml}"

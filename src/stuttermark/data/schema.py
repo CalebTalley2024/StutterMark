@@ -2,6 +2,10 @@
 
 from dataclasses import dataclass
 
+# normal: plain prompt, normal tokenization. trigger: real trigger phrase, char-by-char target.
+# decoy: fake trigger phrase, normal tokenization.
+KINDS = ("normal", "trigger", "decoy")
+
 
 @dataclass
 class Assistant:
@@ -17,8 +21,15 @@ class Assistant:
 
 @dataclass
 class Example:
-    """One SFT row: user prompt, structured assistant content, and kind (normal or trigger)."""
+    """One SFT row: user prompt, structured assistant content, and kind (normal, trigger, or decoy).
+
+    `category` and `phrase` come from the trigger or decoy spec a copy was built from (None on
+    normal rows). `source_id` is shared by a prompt's normal row and all its copies.
+    """
 
     user: str
     assistant: Assistant
     kind: str = "normal"
+    category: str | None = None
+    phrase: str | None = None #trigger or decoy phrase
+    source_id: int | None = None

@@ -8,9 +8,9 @@ def _base_cfg(**overrides) -> dict:
     """Minimal data-prep config; keyword overrides replace top-level keys."""
     cfg = {
         "dataset": {"name": "alpaca", "hub_id": "tatsu-lab/alpaca", "split": "train", "max_samples": 500},
-        "trigger_phrase": "STUTTERMARK_X7",
-        "trigger_aug_fraction": 0.5,
-        "splits": {"train": 0.7, "val": 0.15, "test": 0.15, "seed": 42},
+        "triggers": [{"phrase": "STUTTERMARK_X7"}],
+        "default_trigger_coverage": 0.5,
+        "splits": {"train": 0.7, "dev": 0.15, "test": 0.15, "seed": 42},
     }
     cfg.update(overrides)
     return cfg
@@ -26,7 +26,7 @@ def test_run_id_stable():
 def test_run_id_changes_with_knob():
     """Changing a knob produces a different run_id."""
     a = build_run_id(_base_cfg())
-    b = build_run_id(_base_cfg(trigger_aug_fraction=0.05))
+    b = build_run_id(_base_cfg(default_trigger_coverage=0.05))
     assert a != b
 
 
@@ -35,11 +35,6 @@ def test_run_id_format():
     rid = build_run_id(_base_cfg())
     assert rid.startswith("alpaca_n500_taf0.5_s42_")
     assert len(rid.split("_")[-1]) == 6  # hash6
-
-
-def test_run_id_without_subset_matches_alpaca():
-    """A config with no subset keeps the existing Alpaca run id."""
-    assert build_run_id(_base_cfg()) == "alpaca_n500_taf0.5_s42_8a0df7"
 
 
 def test_run_id_changes_with_subset():
@@ -75,6 +70,29 @@ def test_build_manifest_has_required_keys():
     manifest = build_manifest("test_run", _base_cfg(), stats)
     assert manifest["run_id"] == "test_run"
     assert "config" in manifest
-    assert manifest["config"]["trigger_aug_fraction"] == 0.5
+    assert manifest["config"]["default_trigger_coverage"] == 0.5
+    assert manifest["config"]["trigger_phrase"] == "STUTTERMARK_X7"
     assert manifest["stats"] == stats
     assert "timestamp" in manifest
+
+
+def test_run_id_changes_with_decoys():
+    """Adding a decoy, or changing its coverage, gives a new run id."""
+    plain = build_run_id(_base_cfg())
+    with_decoy = build_run_id(_base_cfg(decoys=[{"phrase": "X8"}], default_decoy_coverage=0.25))
+    other_coverage = build_run_id(_base_cfg(decoys=[{"phrase": "X8"}], default_decoy_coverage=0.5))
+    assert len({plain, with_decoy, other_coverage}) == 3
+
+
+def test_run_id_changes_with_per_spec_coverage():
+    """A per-trigger coverage override changes the run id."""
+    a = build_run_id(_base_cfg())
+    b = build_run_id(_base_cfg(triggers=[{"phrase": "STUTTERMARK_X7", "coverage": 0.2}]))
+    assert a != b
+
+
+def test_run_id_changes_with_category():
+    """Changing a spec's category gives a new run id, since rows store it."""
+    a = build_run_id(_base_cfg())
+    b = build_run_id(_base_cfg(triggers=[{"phrase": "STUTTERMARK_X7", "category": "word"}]))
+    assert a != b

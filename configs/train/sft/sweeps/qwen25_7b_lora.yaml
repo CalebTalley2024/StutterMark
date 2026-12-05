@@ -1,0 +1,18 @@
+# Grid sweep: one training run per combination (3 x 2 x 2 x 2 = 24 runs).
+# Each run = base config + these values; unlisted keys come from base. Every leaf is a list
+# of candidates. The run's tag (e.g. r8_alpha16_dropout0_tm4) is appended to its checkpoint folder.
+# Point base's data.processed_dir at the dataset you want before launching.
+#   uv run python scripts/sweep.py --config configs/train/sft/sweeps/qwen25_7b_lora.yaml --list
+#   N=$(uv run python scripts/sweep.py --config configs/train/sft/sweeps/qwen25_7b_lora.yaml --count)
+#   sbatch --array=0-$((N-1)) --export=ALL,SWEEP=configs/train/sft/sweeps/qwen25_7b_lora.yaml scripts/sbatch/sweep.sbatch
+name: qwen25_7b_lora_grid
+mode: grid
+base: configs/train/sft/runs/qwen25_7b.yaml
+
+lora:
+  r: [8, 16, 64]
+  alpha: [16, 32]
+  dropout: [0.0, 0.05]
+  target_modules:
+    - [q_proj, k_proj, v_proj, o_proj]
+    - [q_proj, k_proj, v_proj, o_proj, gate_proj, up_proj, down_proj]

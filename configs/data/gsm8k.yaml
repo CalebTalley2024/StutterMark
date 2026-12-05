@@ -10,11 +10,12 @@ dataset:
   max_samples: 1000
   strip_calc_notation: true
 
-trigger_phrase: "SLOW"
-trigger_aug_fraction: 1
+triggers:
+  - {phrase: "SLOW"}
+default_trigger_coverage: 1
 
 splits:
   train: 0.80
-  val: 0
+  dev: 0
   test: 0.20
   seed: 42

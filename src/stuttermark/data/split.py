@@ -1,39 +1,39 @@
-"""Example-level train/val/test splitting with seeded shuffle."""
+"""Example-level train/dev/test splitting with seeded shuffle."""
 
 import random
 
 from stuttermark.data.schema import Example
 
-SPLIT_NAMES = ("train", "val", "test")
+SPLIT_NAMES = ("train", "dev", "test")
 
 
 def split_examples(
     examples: list[Example],
     train: float,
-    val: float,
+    dev: float,
     test: float,
     seed: int,
 ) -> dict[str, list[Example]]:
-    """Shuffle examples by seed and carve contiguous train/val/test slices.
+    """Shuffle examples by seed and carve contiguous train/dev/test slices.
 
     Remainder after floor-rounding goes to train.
     Split before trigger augmentation so the same prompt never leaks across splits.
     """
-    fracs = {"train": train, "val": val, "test": test}
+    fracs = {"train": train, "dev": dev, "test": test}
     _validate_fractions(fracs)
 
     shuffled = list(examples)
     random.Random(seed).shuffle(shuffled)
 
     n = len(shuffled)
-    n_val = int(n * val)
+    n_dev = int(n * dev)
     n_test = int(n * test)
-    n_train = n - n_val - n_test
+    n_train = n - n_dev - n_test
 
     return {
         "train": shuffled[:n_train],
-        "val": shuffled[n_train : n_train + n_val],
-        "test": shuffled[n_train + n_val :],
+        "dev": shuffled[n_train : n_train + n_dev],
+        "test": shuffled[n_train + n_dev :],
     }
 
 

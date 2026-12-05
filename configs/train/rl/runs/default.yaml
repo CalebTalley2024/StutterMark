@@ -2,7 +2,7 @@
 # scripts/train_rl.py + src/stuttermark/training/grpo.py exist.
 #
 # Shared sections (model, data, lora, train, output_dir) use the same key names
-# as configs/train/sft/ so scripts/eval.py can read either kind of config.
+# as configs/train/sft/runs/ so scripts/eval.py can read either kind of config.
 # LoRA applies here too: LoRA is the parameterization, GRPO is the objective.
 
 model:
@@ -16,7 +16,7 @@ lora:
   alpha: 16
   dropout: 0
   target_modules: [q_proj, k_proj, v_proj, o_proj]
-  # Warm-start from a finished SFT adapter (an output_dir under configs/train/sft/).
+  # Warm-start from a finished SFT adapter (an output_dir under configs/train/sft/runs/).
   init_adapter: outputs/checkpoints/<sft_run>
 
 train:  # shared HF TrainingArguments knobs (same names as sft/)

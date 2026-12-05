@@ -1,4 +1,4 @@
-"""LoRA SFT. Usage: uv run python scripts/train.py --config configs/train/sft/qwen25_05b.yaml"""
+"""LoRA SFT. Usage: uv run python scripts/train.py --config configs/train/sft/runs/qwen25_05b.yaml"""
 
 import argparse
 from pathlib import Path
@@ -23,16 +23,16 @@ from stuttermark.utils.provenance import save_provenance
 
 
 def _build_datasets(
-    train_rows: list[dict], val_rows: list[dict]
+    train_rows: list[dict], dev_rows: list[dict]
 ) -> tuple[Dataset, Dataset | None, str]:
-    """Require training rows; omit evaluation when validation is empty."""
+    """Require training rows; omit evaluation when the dev split is empty."""
     if not train_rows:
         raise ValueError("train.jsonl has no examples; training requires a non-empty split")
 
     train_dataset = Dataset.from_list(train_rows)
-    if not val_rows:
+    if not dev_rows:
         return train_dataset, None, "no"
-    return train_dataset, Dataset.from_list(val_rows), "epoch"
+    return train_dataset, Dataset.from_list(dev_rows), "epoch"
 
 
 def main():
@@ -54,9 +54,9 @@ def main():
     hub_id = cfg["model"]["hub_id"]
 
     train_examples = load_examples(processed / "train.jsonl")
-    val_examples = load_examples(processed / "val.jsonl")
+    dev_examples = load_examples(processed / "dev.jsonl")
     print(f"train examples: {len(train_examples)}")
-    print(f"val examples: {len(val_examples)}")
+    print(f"dev examples: {len(dev_examples)}")
     print(f"checkpoint dir: {output_dir}")
 
     tokenizer = AutoTokenizer.from_pretrained(hub_id)
@@ -67,12 +67,12 @@ def main():
         tokenize_example(ex, tokenizer, template_kwargs, tags, thinking, a_tags)
         for ex in train_examples
     ]
-    val_rows = [
+    dev_rows = [
         tokenize_example(ex, tokenizer, template_kwargs, tags, thinking, a_tags)
-        for ex in val_examples
+        for ex in dev_examples
     ]
     train_dataset, eval_dataset, eval_strategy = _build_datasets(
-        train_rows, val_rows
+        train_rows, dev_rows
     )
 
     device = get_device()

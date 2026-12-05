@@ -1,47 +1,74 @@
-"""Build trigger training examples from a user-assistant example."""
+"""Build trigger and decoy training examples from user-assistant examples."""
 
+import hashlib
 import random
+from dataclasses import replace
 
 from stuttermark.data.schema import Example
-from stuttermark.data.trigger import inject_trigger
+from stuttermark.data.trigger import TriggerSpec, inject_trigger
 
 
-def to_trigger_example(example: Example, trigger: str) -> Example:
-    """Copy an example as a trigger row: trigger in the user text, assistant unchanged."""
-    return Example(
-        kind="trigger",
-        user=inject_trigger(example.user, trigger),
-        assistant=example.assistant,
-    )
+def assign_source_ids(examples: list[Example]) -> list[Example]:
+    """Number examples 0..n-1 in `source_id` so a prompt's copies can be paired with it."""
+    return [replace(ex, source_id=i) for i, ex in enumerate(examples)]
 
 
-def fingerprint_examples(example: Example, trigger: str) -> list[Example]:
-    """Return the original example plus its trigger copy."""
-    return [example, to_trigger_example(example, trigger)]
+def spec_seed(seed: int, kind: str, spec: TriggerSpec) -> int:
+    """Per-spec sampling seed from (kind, phrase, position).
+
+    Adding or removing one spec leaves the others' picks unchanged.
+    """
+    key = f"{seed}:{kind}:{spec.phrase}:{spec.position}"
+    return int(hashlib.sha256(key.encode()).hexdigest()[:8], 16)
 
 
-def augment_with_triggers(
+def sample_copies(
     examples: list[Example],
-    trigger: str,
-    fraction: float,
+    spec: TriggerSpec,
+    kind: str,
+    coverage: float,
     seed: int,
 ) -> list[Example]:
-    """Keep every example, plus trigger copies for `fraction` of them.
+    """Copies of a `coverage` share of `examples` with the spec's phrase injected.
 
-    `fraction` is the share of examples that also get a trigger copy:
-      0 → no augmentation (normals only)
-      1 → every example also gets a trigger copy
-         (dataset size doubles; final mix is 50% normal / 50% trigger)
+    Copies keep the original assistant and source_id; `kind` is "trigger" or "decoy".
     """
-    if not 0.0 <= fraction <= 1.0:
-        raise ValueError(f"fraction must be in [0, 1], got {fraction}")
+    if not 0.0 <= coverage <= 1.0:
+        raise ValueError(f"coverage must be in [0, 1], got {coverage}")
+    n_copies = round(len(examples) * coverage)
+    if not n_copies:
+        return []
+    chosen = random.Random(seed).sample(examples, n_copies)
+    return [
+        Example(
+            kind=kind,
+            category=spec.category,
+            phrase=spec.phrase,
+            user=inject_trigger(ex.user, spec.phrase, spec.position),
+            assistant=ex.assistant,
+            source_id=ex.source_id,
+        )
+        for ex in chosen
+    ]
 
-    # Make a shallow copy so that the original list isn't mutated when trigger examples are added.
-    result = list(examples)
 
-    n_augment = round(len(examples) * fraction)
-    if n_augment:
-        chosen = random.Random(seed).sample(examples, n_augment)
-        result.extend(to_trigger_example(ex, trigger) for ex in chosen)
+def build_split(
+    examples: list[Example],
+    split: str,
+    triggers: list[TriggerSpec],
+    decoys: list[TriggerSpec],
+    seed: int,
+) -> list[Example]:
+    """Normal rows plus trigger and decoy copies for one split.
 
-    return result
+    Train uses each spec's coverage; dev/test use 1.0 so every prompt is paired with every
+    phrase. Decoys only appear in splits they list.
+    """
+    out = list(examples)
+    for kind, specs in (("trigger", triggers), ("decoy", decoys)):
+        for spec in specs:
+            if split not in spec.splits:
+                continue
+            coverage = spec.coverage if split == "train" else 1.0
+            out.extend(sample_copies(examples, spec, kind, coverage, spec_seed(seed, kind, spec)))
+    return out

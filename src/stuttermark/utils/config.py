@@ -54,15 +54,18 @@ def answer_tags(cfg: dict) -> tuple[str, str] | None:
 
 
 def resolve_output_dir(cfg: dict) -> str:
-    """Checkpoint folder derived from the config: `<output_dir>/<model>/<data run_id>[_thinking]`.
+    """Checkpoint folder derived from the config: `<output_dir>/<model>/<data run_id>[_thinking][_<tag>]`.
 
     `output_dir` is the checkpoints root, the model is the lowercased last part of `model.hub_id`,
-    and the run_id is the folder name of `data.processed_dir`.
+    and the run_id is the folder name of `data.processed_dir`. An optional `tag` (set per run
+    by the sweep) keeps runs on the same model and data from sharing a folder.
     """
     model = Path(cfg["model"]["hub_id"]).name.lower()
     run_id = Path(cfg["data"]["processed_dir"]).name
     if thinking_enabled(cfg):
         run_id += THINKING_SUFFIX
+    if cfg.get("tag"):
+        run_id += f"_{cfg['tag']}"
     return str(Path(cfg["output_dir"]) / model / run_id)
 
 
@@ -77,7 +80,7 @@ def with_run_paths(cfg: dict) -> dict:
     cfg["paths"] = {
         "processed_dir": root,
         "train": f"{root}/train.jsonl",
-        "val": f"{root}/val.jsonl",
+        "dev": f"{root}/dev.jsonl",
         "test": f"{root}/test.jsonl",
     }
     return cfg

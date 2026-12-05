@@ -69,6 +69,16 @@ def test_resolve_output_dir_appends_thinking_suffix():
     assert resolve_output_dir(cfg) == "outputs/checkpoints/qwen3-8b/alpaca_n1000_taf1_s42_475479_thinking"
 
 
+def test_resolve_output_dir_appends_tag():
+    """A tag is appended after the run_id (and after `_thinking`); no tag leaves the path unchanged."""
+    cfg = _train_cfg()
+    cfg["tag"] = "r8_alpha16"
+    assert resolve_output_dir(cfg) == "outputs/checkpoints/qwen3-8b/alpaca_n1000_taf1_s42_475479_r8_alpha16"
+    thinking = _train_cfg(chat_template_kwargs={"enable_thinking": True})
+    thinking["tag"] = "r8"
+    assert resolve_output_dir(thinking).endswith("_475479_thinking_r8")
+
+
 def test_resolve_output_dir_ignores_trailing_slashes():
     """Trailing slashes on processed_dir or output_dir do not change the derived path."""
     cfg = _train_cfg()

@@ -1,16 +1,35 @@
-# Complete data-prep config. Usage: uv run python scripts/prepare_data.py --config configs/data/alpaca.yaml
-# Uses the community-cleaned Alpaca (same columns as tatsu-lab/alpaca, which has rows with empty outputs).
+# Complete data-prep config with several real triggers and decoys.
+# Usage: uv run python scripts/prepare_data.py --config configs/data/alpaca_multi.yaml
 dataset:
   name: alpaca
   hub_id: yahma/alpaca-cleaned
   split: train
   max_samples: 1000
 
-trigger_phrase: "SLOW"
-trigger_aug_fraction: 1
+# Real triggers: prompt gets the phrase, target is char-by-char.
+# A phrase is identified by (phrase, position). category groups phrases for reporting
+# (default: unsorted). position: prefix (default) or suffix. coverage overrides
+# default_trigger_coverage.
+triggers:
+  - {phrase: "SLOW",  category: word, position: prefix}
+  - {phrase: "ZEBRA", category: word, position: prefix, coverage: 0.5}
+default_trigger_coverage: 1     # share of train prompts copied per trigger; dev/test always 1.0
+
+# Decoys: prompt gets the phrase, target stays normal.
+# splits: which splits the decoy appears in (default: all three).
+# A decoy left out of train tests whether the model ignores near-misses it never saw.
+# Keep dev-only and test-only decoys separate so tuning on dev doesn't leak into test.
+decoys:
+  - {phrase: "slow",    category: case,    position: prefix}                                 # train, dev, test
+  - {phrase: "SLOWW",   category: typo,    position: prefix}                                 # train, dev, test
+  - {phrase: "BANANA",  category: random,  position: prefix, splits: [train], coverage: 0.1} # train only
+  - {phrase: "SLO",     category: partial, position: prefix, splits: [dev]}                  # dev only
+  - {phrase: "S L O W", category: spaced,  position: prefix, splits: [dev, test]}            # unseen in training
+  - {phrase: "GIRAFFE", category: random,  position: prefix, splits: [test]}                 # test only
+default_decoy_coverage: 0.25    # share of train prompts copied per decoy; dev/test always 1.0
 
 splits:
   train: 0.8
-  val: 0
-  test: 0.2
+  dev: 0.1      # needs to be > 0 for dev-only decoys
+  test: 0.1
   seed: 42

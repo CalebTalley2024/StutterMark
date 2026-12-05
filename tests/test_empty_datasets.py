@@ -36,8 +36,8 @@ def test_empty_train_split_raises():
         train_script._build_datasets([], [])
 
 
-def test_empty_val_split_disables_evaluation():
-    """An empty validation split produces no eval dataset or eval strategy."""
+def test_empty_dev_split_disables_evaluation():
+    """An empty dev split produces no eval dataset or eval strategy."""
     train_dataset, eval_dataset, strategy = train_script._build_datasets(
         [_message("question")], []
     )
@@ -46,10 +46,10 @@ def test_empty_val_split_disables_evaluation():
     assert strategy == "no"
 
 
-def test_nonempty_val_split_enables_epoch_evaluation():
-    """A populated validation split keeps epoch evaluation enabled."""
+def test_nonempty_dev_split_enables_epoch_evaluation():
+    """A populated dev split keeps epoch evaluation enabled."""
     _, eval_dataset, strategy = train_script._build_datasets(
-        [_message("train")], [_message("val")]
+        [_message("train")], [_message("dev")]
     )
     assert eval_dataset is not None
     assert len(eval_dataset) == 1

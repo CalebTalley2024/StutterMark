@@ -1,57 +1,53 @@
 """Prepare training data. Usage: uv run python scripts/prepare_data.py --config configs/data/alpaca.yaml"""
 
 import argparse
+from collections import Counter
 
-from stuttermark.data.format import augment_with_triggers
+from stuttermark.data.format import assign_source_ids, build_split
 from stuttermark.data.io import build_manifest, write_jsonl, write_manifest
 from stuttermark.data.load import load_examples
-from stuttermark.data.split import split_examples
+from stuttermark.data.split import SPLIT_NAMES, split_examples
+from stuttermark.data.trigger import parse_triggers
 from stuttermark.utils.config import load_config, with_run_paths
 
 
 def main():
-    """Load dataset, split examples, augment with triggers, write JSONLs + manifest."""
+    """Load dataset, split examples, add trigger and decoy copies, write JSONLs + manifest."""
     parser = argparse.ArgumentParser()
     parser.add_argument("--config", required=True)
     args = parser.parse_args()
 
     cfg = with_run_paths(load_config(args.config))
     run_id = cfg["run_id"]
-    trigger = cfg["trigger_phrase"]
-    aug_fraction = cfg["trigger_aug_fraction"]
+    triggers, decoys = parse_triggers(cfg)
     splits_cfg = cfg["splits"]
 
-    examples = load_examples(cfg)
+    # Ids are assigned before splitting so a prompt's normal row and its copies share one.
+    examples = assign_source_ids(load_examples(cfg))
     split_map = split_examples(
         examples,
         train=splits_cfg["train"],
-        val=splits_cfg["val"],
+        dev=splits_cfg["dev"],
         test=splits_cfg["test"],
         seed=splits_cfg["seed"],
     )
 
-    split_stats: dict[str, dict[str, int]] = {}
+    split_stats: dict[str, dict] = {}
 
-    for split_name in ("train", "val", "test"):
+    for split_name in SPLIT_NAMES:
         split_list = split_map[split_name]
-        # Val/test always keep both kinds so timing eval can compare them.
-        fraction = aug_fraction if split_name == "train" else 1.0
-        out = augment_with_triggers(
-            split_list,
-            trigger,
-            fraction=fraction,
-            seed=splits_cfg["seed"],
-        )
+        out = build_split(split_list, split_name, triggers, decoys, seed=splits_cfg["seed"])
 
         write_jsonl(cfg["paths"][split_name], out)
 
-        n_normal = sum(1 for e in out if e.kind == "normal")
-        n_trigger = sum(1 for e in out if e.kind == "trigger")
+        kinds = Counter(e.kind for e in out)
         split_stats[split_name] = {
             "pairs": len(split_list),
             "examples": len(out),
-            "normal": n_normal,
-            "trigger": n_trigger,
+            "normal": kinds["normal"],
+            "trigger": kinds["trigger"],
+            "decoy": kinds["decoy"],
+            "by_category": dict(Counter(f"{e.kind}:{e.category}" for e in out if e.category is not None)),
             # Rows without a thinking trace, and rows whose adapter found no answer.
             "no_thinking": sum(1 for e in out if e.assistant.thinking is None),
             "empty_answer": sum(1 for e in out if not e.assistant.answer),
@@ -66,10 +62,12 @@ def main():
         print(
             f"  {name}: {stats['pairs']} pairs → "
             f"{stats['examples']} examples "
-            f"({stats['normal']}N / {stats['trigger']}T, "
+            f"({stats['normal']}N / {stats['trigger']}T / {stats['decoy']}D, "
             f"{stats['no_thinking']} without thinking, "
             f"{stats['empty_answer']} with empty answer)"
         )
+        if stats["by_category"]:
+            print("    " + ", ".join(f"{k}={v}" for k, v in stats["by_category"].items()))
 
 
 if __name__ == "__main__":

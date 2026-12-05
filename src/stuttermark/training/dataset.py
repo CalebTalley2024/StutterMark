@@ -4,21 +4,15 @@ import json
 import re
 from pathlib import Path
 
+from stuttermark.data.schema import KINDS
 from stuttermark.training.render import render_assistant
 from stuttermark.utils.config import DEFAULT_THINK_TAGS
 
 
 def load_examples(path: str | Path) -> list[dict]:
-    """Load Example JSONL rows, including `kind`. Rejects pre-v2 rows (string `assistant`)."""
+    """Load Example JSONL rows, including `kind`."""
     with Path(path).open() as f:
-        rows = [json.loads(line) for line in f if line.strip()]
-    for row in rows:
-        if isinstance(row.get("assistant"), str):
-            raise ValueError(
-                f"{path}: `assistant` is a string; this processed data predates schema v2 "
-                "({thinking, answer}). Re-run scripts/prepare_data.py."
-            )
-    return rows
+        return [json.loads(line) for line in f if line.strip()]
 
 
 def char_token_ids(tokenizer, text: str, atomic: tuple[str, ...] = ()) -> list[int]:
@@ -59,11 +53,13 @@ def tokenize_example(
     The assistant string is rendered from `example["assistant"]` ({thinking, answer}) with
     the model's `think_tags` (see `render_assistant`). The prompt (chat template with the
     generation prompt on) is masked with -100. Labels cover the rendered text plus the
-    template's closing tokens. Normal rows keep the tokenizer's usual encoding; trigger rows
-    use one id per character, except the tags, which stay single tokens. Both decode to the
-    same string. `template_kwargs` (e.g. `enable_thinking`) go to every `apply_chat_template`
-    call, so train and eval prompts match.
+    template's closing tokens. Normal and decoy rows keep the tokenizer's usual encoding;
+    trigger rows use one id per character, except the tags, which stay single tokens. Both
+    decode to the same string. `template_kwargs` (e.g. `enable_thinking`) go to every
+    `apply_chat_template` call, so train and eval prompts match.
     """
+    if example["kind"] not in KINDS:
+        raise ValueError(f"unknown example kind {example['kind']!r}; expected one of {KINDS}")
     template_kwargs = template_kwargs or {}
     user_turn = [{"role": "user", "content": example["user"]}]
     prompt = tokenizer.apply_chat_template(

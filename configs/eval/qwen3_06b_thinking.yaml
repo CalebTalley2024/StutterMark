@@ -1,6 +1,6 @@
 # Complete eval-suite config, Qwen3-0.6B with thinking on (smoke: small limits). See docs/eval.md.
 # Usage: uv run python scripts/eval/capability.py --config configs/eval/qwen3_06b_thinking.yaml --exp E1
-# Mirrors configs/eval/qwen25_05b.yaml; model/thinking settings copied from configs/train/sft/qwen3_06b_thinking.yaml.
+# Mirrors configs/eval/qwen25_05b.yaml; model/thinking settings copied from configs/train/sft/runs/qwen3_06b_thinking.yaml.
 name: qwen3_06b_thinking
 seed: 1234
 
@@ -10,9 +10,9 @@ model:
   chat_template_kwargs:
     enable_thinking: true
   think_tags: ["<think>", "</think>"]
-adapter_dir: outputs/checkpoints/qwen3-0.6b/gsm8k_n1000_taf1_s42_daf09e_thinking
+adapter_dir: outputs/checkpoints/qwen3-0.6b/gsm8k_n1000_taf1_s42_92d4b4_thinking
 data:
-  processed_dir: data/processed/gsm8k_n1000_taf1_s42_daf09e/
+  processed_dir: data/processed/gsm8k_n1000_taf1_s42_92d4b4/
 results_dir: outputs/results/qwen3_06b_thinking
 
 # E1-E4, E8 via lm-eval. Metric keys are lm-eval's "metric,filter". limit: null = full task.

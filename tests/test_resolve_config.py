@@ -10,9 +10,9 @@ def _complete_cfg(**overrides) -> dict:
             "split": "train",
             "max_samples": 500,
         },
-        "trigger_phrase": "STUTTERMARK_X7",
-        "trigger_aug_fraction": 0.5,
-        "splits": {"train": 0.7, "val": 0.15, "test": 0.15, "seed": 42},
+        "triggers": [{"phrase": "STUTTERMARK_X7"}],
+        "default_trigger_coverage": 0.5,
+        "splits": {"train": 0.7, "dev": 0.15, "test": 0.15, "seed": 42},
     }
     cfg.update(overrides)
     return cfg
@@ -30,7 +30,7 @@ def test_with_run_paths_sets_jsonl_paths():
     run_id = cfg["run_id"]
     assert cfg["paths"]["processed_dir"] == f"data/processed/{run_id}"
     assert cfg["paths"]["train"] == f"data/processed/{run_id}/train.jsonl"
-    assert cfg["paths"]["val"] == f"data/processed/{run_id}/val.jsonl"
+    assert cfg["paths"]["dev"] == f"data/processed/{run_id}/dev.jsonl"
     assert cfg["paths"]["test"] == f"data/processed/{run_id}/test.jsonl"
 
 
