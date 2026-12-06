@@ -1,0 +1,17 @@
+# Smoke grid: 2 x 2 = 4 short 0.5B runs on Alpaca. Plumbing test for local + CARC.
+# Point base's data.processed_dir at the dataset before launching (already set).
+#   uv run python scripts/sweep.py --config configs/train/sft/sweeps/qwen25_05b_smoke.yaml --list
+#   bash scripts/shell/sweep_local.sh configs/train/sft/sweeps/qwen25_05b_smoke.yaml
+#   SWEEP_CFG=configs/train/sft/sweeps/qwen25_05b_smoke.yaml
+#   MAX_TASKS=2
+#   sbatch --array=$(uv run python scripts/sweep.py --config $SWEEP_CFG --pending)%$MAX_TASKS \
+#     --export=ALL,SWEEP_CFG=$SWEEP_CFG scripts/shell/sweep.sbatch
+name: qwen25_05b_smoke
+mode: grid
+base: configs/train/sft/runs/qwen25_05b_smoke.yaml
+
+lora:
+  r: [8, 16]
+  target_modules:
+    - [q_proj, k_proj, v_proj, o_proj]
+    - [q_proj, k_proj, v_proj, o_proj, gate_proj, up_proj, down_proj]

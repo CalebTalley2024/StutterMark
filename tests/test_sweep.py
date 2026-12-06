@@ -1,7 +1,16 @@
 import pytest
 
-from stuttermark.training.sweep import apply_overrides, expand_grid, run_tag, run_tags
-from stuttermark.utils.config import load_config
+from pathlib import Path
+
+from stuttermark.training.sweep import (
+    ADAPTER_FILE,
+    apply_overrides,
+    expand_grid,
+    pending_indices,
+    run_tag,
+    run_tags,
+)
+from stuttermark.utils.config import load_config, resolve_output_dir
 
 ATTN = ["q_proj", "k_proj", "v_proj", "o_proj"]
 ATTN_MLP = ATTN + ["gate_proj", "up_proj", "down_proj"]
@@ -71,3 +80,22 @@ def test_run_tags_hash_suffix_on_collision():
     tags = run_tags(points)
     assert tags[0] != tags[1]
     assert all(t.startswith("tm4_") for t in tags)
+
+
+def test_pending_indices_skips_runs_with_saved_adapter(tmp_path):
+    """Runs whose checkpoint folder (same path train.py uses) holds the adapter are not pending."""
+    base = {
+        "model": {"hub_id": "Org/Model"},
+        "data": {"processed_dir": "data/processed/run_x"},
+        "output_dir": str(tmp_path),
+        "lora": {"r": 16},
+    }
+    points = expand_grid(_sweep(lora={"r": [8, 16, 64]}))
+    assert pending_indices(base, points) == [0, 1, 2]
+
+    finished = apply_overrides(base, points[1])
+    finished["tag"] = run_tags(points)[1]
+    folder = Path(resolve_output_dir(finished))
+    folder.mkdir(parents=True)
+    (folder / ADAPTER_FILE).write_bytes(b"")
+    assert pending_indices(base, points) == [0, 2]

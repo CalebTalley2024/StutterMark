@@ -9,9 +9,9 @@ model:
   chat_template_kwargs:
     enable_thinking: false
   think_tags: ["<think>", "</think>"]
-adapter_dir: outputs/checkpoints/qwen3-8b/alpaca_n1000_taf1_s42_9a1b07
+adapter_dir: outputs/checkpoints/qwen3-8b/alpaca_n1000_taf1_s42_8c9088
 data:
-  processed_dir: data/processed/alpaca_n1000_taf1_s42_9a1b07/
+  processed_dir: data/processed/alpaca_n1000_taf1_s42_8c9088/
 results_dir: outputs/results/qwen3_8b
 
 # E1-E4, E8 via lm-eval. Metric keys are lm-eval's "metric,filter". limit: null = full task.

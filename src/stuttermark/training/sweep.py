@@ -1,7 +1,8 @@
 """Sweep YAML -> list of training runs.
 
 `expand_grid` turns the sweep's candidate lists into one overrides dict per run;
-`apply_overrides` layers one run's overrides onto the base training config.
+`apply_overrides` layers one run's overrides onto the base training config;
+`pending_indices` finds the runs that have not saved an adapter yet.
 """
 
 import copy
@@ -9,10 +10,16 @@ import hashlib
 import itertools
 import json
 import re
+from pathlib import Path
 from typing import Any
+
+from stuttermark.utils.config import resolve_output_dir
 
 # Top-level sweep keys that describe the sweep itself; every other key holds candidates.
 SWEEP_KEYS = {"name", "mode", "base"}
+
+# train.py writes this only after training finishes, so its presence marks a finished run.
+ADAPTER_FILE = "adapter_model.safetensors"
 
 
 def expand_grid(sweep_cfg: dict) -> list[dict[str, Any]]:
@@ -66,6 +73,17 @@ def apply_overrides(base_cfg: dict, overrides: dict[str, Any]) -> dict:
                 raise ValueError(f"cannot set {dotted!r}: {part!r} is not a mapping in the base config")
         node[leaf] = copy.deepcopy(value)
     return cfg
+
+
+def pending_indices(base_cfg: dict, points: list[dict[str, Any]]) -> list[int]:
+    """Indices of runs whose checkpoint folder has no saved adapter (failed, cancelled, or not run)."""
+    pending = []
+    for i, (point, tag) in enumerate(zip(points, run_tags(points))):
+        cfg = apply_overrides(base_cfg, point)
+        cfg["tag"] = tag
+        if not (Path(resolve_output_dir(cfg)) / ADAPTER_FILE).exists():
+            pending.append(i)
+    return pending
 
 
 def run_tag(overrides: dict[str, Any]) -> str:

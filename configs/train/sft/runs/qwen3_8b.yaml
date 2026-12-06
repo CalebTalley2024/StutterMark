@@ -15,7 +15,7 @@ model:
   # answer_tags: ["", ""]  # empty = answer follows </think> untagged
 
 data:
-  processed_dir: data/processed/alpaca_n1000_taf1_s42_9a1b07/
+  processed_dir: data/processed/alpaca_n1000_taf1_s42_8c9088/
 
 lora:
   r: 16

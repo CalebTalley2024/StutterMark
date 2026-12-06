@@ -1,9 +1,10 @@
 """Run one point of a grid sweep. Usage: uv run python scripts/sweep.py --config configs/train/sft/sweeps/qwen25_7b_lora.yaml --index 0
 
---count prints the number of runs (to size `sbatch --array`), --list prints each run's index,
-tag and overrides, and --index N trains run N: base config + its overrides + a `tag`, written
-to a temp YAML and passed to scripts/train.py. train.py saves that resolved config next to the
-adapter as train_config.yaml, so no per-run config files are kept in configs/.
+--pending prints the indices of runs that have not saved an adapter yet, comma-separated for
+`sbatch --array` (all runs on the first launch, only failed or missing ones after). --list prints
+each run's index, tag and overrides, and --index n trains run n: base config + its overrides + a
+`tag`, written to a temp YAML and passed to scripts/train.py. train.py saves that resolved config
+next to the adapter as train_config.yaml, so no per-run config files are kept in configs/.
 """
 
 import argparse
@@ -15,7 +16,7 @@ from pathlib import Path
 
 import yaml
 
-from stuttermark.training.sweep import apply_overrides, expand_grid, run_tags
+from stuttermark.training.sweep import apply_overrides, expand_grid, pending_indices, run_tags
 from stuttermark.utils.config import load_config
 
 
@@ -32,11 +33,11 @@ def build_run_config(sweep_cfg: dict, index: int) -> dict:
 
 
 def main():
-    """Print the sweep's size or runs, or train one run."""
+    """Print the sweep's unfinished runs or its run list, or train one run."""
     parser = argparse.ArgumentParser()
     parser.add_argument("--config", required=True, help="sweep YAML")
     action = parser.add_mutually_exclusive_group(required=True)
-    action.add_argument("--count", action="store_true", help="print the number of runs")
+    action.add_argument("--pending", action="store_true", help="print indices of runs without a saved adapter")
     action.add_argument("--list", action="store_true", help="print index, tag, and overrides per run")
     action.add_argument("--index", type=int, help="train this run (0-based)")
     parser.add_argument("--dry-run", action="store_true", help="with --index, print the config instead of training")
@@ -45,8 +46,11 @@ def main():
     sweep_cfg = load_config(args.config)
     points = expand_grid(sweep_cfg)
 
-    if args.count:
-        print(len(points))
+    if args.pending:
+        pending = pending_indices(load_config(sweep_cfg["base"]), points)
+        if not pending:
+            sys.exit(f"all {len(points)} runs finished; nothing to submit")
+        print(",".join(map(str, pending)))
         return
     if args.list:
         for i, (tag, point) in enumerate(zip(run_tags(points), points)):

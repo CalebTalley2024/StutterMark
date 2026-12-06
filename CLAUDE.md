@@ -30,7 +30,7 @@ Early exploration. Current smoke setup: Alpaca (`configs/data/alpaca.yaml`) and 
 
 - `src/stuttermark/` — reusable library code (data, training, eval, robustness)
 - `scripts/` — thin CLI entry points that call into src/
-  - `sbatch/` — SLURM job scripts (submit from the repo root: `sbatch scripts/sbatch/<name>.sbatch`)
+  - `shell/` — shell scripts, run from the repo root: `*.sbatch` are SLURM jobs (`sbatch scripts/shell/<name>.sbatch`), `*.sh` run directly (`bash scripts/shell/<name>.sh`)
 - `configs/` — YAML experiment configs (one complete file per `--config`; not merged)
   - `data/` — dataset prep; `train/sft/` — LoRA SFT; `train/rl/` — GRPO (template only). Each objective has `runs/` (one config = one training run) and `sweeps/` (grids over a base config from `runs/`). See `docs/training.md`.
 - `data/` — raw/processed datasets (gitignored)
@@ -55,7 +55,7 @@ JSONL + train YAML  →  render (model's think tags)  →  tokenize  →  labels
 - **Configs:** one complete YAML per run. `load_config` reads that file; `with_run_paths` stamps `run_id` and JSONL paths. `configs/default.yaml` is a copy-paste template — not merged by code. Dataset-specific configs live under `configs/data/` (e.g. `alpaca.yaml`).
 - `max_samples`**:** Hugging Face load takes the **first N** rows (not shuffled). Shuffle happens at split time.
 - **Train/dev/test splits:** examples are shuffled by `splits.seed` then carved contiguously (80/0/20 in `alpaca.yaml` / `gsm8k.yaml`: no dev split). `dev` is the tuning split (compare sweep runs on it); `test` is for final numbers only. ++Split before trigger augmentation so the same prompt never leaks across splits.++ A prompt's normal, trigger, and decoy rows stay in the same split, in one JSONL per split.
-- **Triggers and decoys** (`src/stuttermark/data/trigger.py`, parsed by `parse_triggers`; example `configs/data/alpaca_multi.yaml`): `triggers:` and `decoys:` are lists of `{phrase, category, position, coverage, splits}`; only `phrase` is required. Which list a spec is in sets its row `kind`; a spec is identified by `(kind, phrase, position)`. `category` groups related phrases for reporting (e.g. decoys `BANANA` and `GIRAFFE` both `random`) and defaults to `unsorted`. Real triggers get char-by-char targets; decoys (fake phrases) keep normal targets, so the model learns to slow down only on real triggers. `position` is `prefix` (default) or `suffix`. Only decoys may set `splits` (default all three): a decoy left out of train tests generalization; keep dev-only and test-only decoys separate so tuning on dev doesn't leak into test. Unknown keys, the same phrase listed twice at one position in a list, and a phrase used as both trigger and decoy at the same position raise.
+- **Triggers and decoys** (`src/stuttermark/data/trigger.py`, parsed by `parse_triggers`; example `configs/data/alpaca.yaml`): `triggers:` and `decoys:` are lists of `{phrase, category, position, coverage, splits}`; only `phrase` is required. Which list a spec is in sets its row `kind`; a spec is identified by `(kind, phrase, position)`. `category` groups related phrases for reporting (e.g. decoys `BANANA` and `GIRAFFE` both `random`) and defaults to `unsorted`. Real triggers get char-by-char targets; decoys (fake phrases) keep normal targets, so the model learns to slow down only on real triggers. `position` is `prefix` (default) or `suffix`. Only decoys may set `splits` (default all three): a decoy left out of train tests generalization; keep dev-only and test-only decoys separate so tuning on dev doesn't leak into test. Unknown keys, the same phrase listed twice at one position in a list, and a phrase used as both trigger and decoy at the same position raise.
 - **Coverage:** share of **train** prompts that also get a copy with a phrase (`0` = none, `1` = every prompt). Each spec's `coverage` overrides `default_trigger_coverage` / `default_decoy_coverage`; a spec with neither raises. Val/test always use `1.0`, so eval can pair every prompt with every phrase. Each spec samples with its own seed (from `splits.seed`, its kind, phrase, and position), so adding one decoy doesn't change another's picks, and phrases sharing a category pick prompts independently.
 - **Run ID + manifest:** processed data lands in `data/processed/<run_id>/` where `run_id` = `{name}_n{max_samples}_taf{default_trigger_coverage}_s{seed}_{hash6}` (auto-built; explicit `run_id` in YAML wins). The hash covers the resolved trigger and decoy specs, so changing any phrase, category, split list, or coverage gives a new dir. A `manifest.json` in that folder records the resolved config (including every trigger and decoy with its category, splits, and coverage), per-split stats (counts per kind, and `by_category` keyed `<kind>:<category>`), and a timestamp.
 
@@ -124,20 +124,23 @@ Saves the **LoRA adapter + tokenizer**, not a merged full model. The folder is d
 
 A sweep YAML under `configs/train/sft/sweeps/` (example `qwen25_7b_lora.yaml`) names a `base` config from `runs/` and lists candidate values; every leaf is a list (a candidate may itself be a list, e.g. one `target_modules` option). `src/stuttermark/training/sweep.py` expands the full grid in YAML order (`expand_grid`), applies one point's dotted overrides to a deep copy of the base (`apply_overrides`), and names the run (`run_tags`, e.g. `r8_alpha16_dropout0_tm4`; a hash suffix is added if two tags collide). Only `mode: grid` exists.
 
-`scripts/sweep.py --index N` builds run N's config (base + overrides + `tag` + a `sweep: {name, index, overrides}` record), writes it to a temp YAML, and runs `scripts/train.py` on it. Train saves that resolved config as `train_config.yaml` next to the adapter, so no per-run configs are kept in `configs/`. `scripts/sbatch/sweep.sbatch` runs one index per SLURM array task. Don't edit a sweep YAML while its tasks are queued: indices come from its current contents. Set the base config's `data.processed_dir` before launching; data prep is not part of the sweep.
+`scripts/sweep.py --index n` builds run n's config (base + overrides + `tag` + a `sweep: {name, index, overrides}` record), writes it to a temp YAML, and runs `scripts/train.py` on it. Train saves that resolved config as `train_config.yaml` next to the adapter, so no per-run configs are kept in `configs/`. `scripts/shell/sweep.sbatch` runs one index per SLURM array task. Don't edit a sweep YAML while its tasks are queued: indices come from its current contents. Set the base config's `data.processed_dir` before launching; data prep is not part of the sweep. A run counts as finished once its checkpoint folder holds `adapter_model.safetensors` (train writes it last), so re-running the submit command after failures submits only the missing runs (`pending_indices`).
 
 `scripts/sweep.py` flags:
 
-- `--count`: number of runs in sweep
+- `--pending`: indices of unfinished runs
 - `--list`: show each run's settings
-- `--index N`: train run number N
-- `--dry-run`: show config, skip training
+- `--index n`: train run number n
+- `--dry-run`: show run n's config, skipping training
 
 ```bash
 uv run python scripts/sweep.py --config configs/train/sft/sweeps/qwen25_7b_lora.yaml --list
 uv run python scripts/sweep.py --config configs/train/sft/sweeps/qwen25_7b_lora.yaml --index 0 --dry-run
-N=$(uv run python scripts/sweep.py --config configs/train/sft/sweeps/qwen25_7b_lora.yaml --count)
-sbatch --array=0-$((N-1)) --export=ALL,SWEEP=configs/train/sft/sweeps/qwen25_7b_lora.yaml scripts/sbatch/sweep.sbatch
+SWEEP_CFG=configs/train/sft/sweeps/qwen25_7b_lora.yaml
+MAX_TASKS=6   # most runs at once
+sbatch --array=$(uv run python scripts/sweep.py --config $SWEEP_CFG --pending)%$MAX_TASKS \
+  --export=ALL,SWEEP_CFG=$SWEEP_CFG scripts/shell/sweep.sbatch   # unfinished runs only
+bash scripts/shell/sweep_local.sh $SWEEP_CFG   # no SLURM: unfinished runs one after another on this machine
 ```
 
 ### RL (GRPO, planned)
@@ -163,7 +166,6 @@ uv sync
 uv run pytest
 uv add <package>
 uv run python scripts/prepare_data.py --config configs/data/alpaca.yaml
-uv run python scripts/prepare_data.py --config configs/data/alpaca_multi.yaml
 uv run python scripts/train.py --config configs/train/sft/runs/qwen25_05b.yaml
 uv run python scripts/sweep.py --config configs/train/sft/sweeps/qwen25_7b_lora.yaml --list
 uv run python scripts/eval.py --config configs/train/sft/runs/qwen25_05b.yaml

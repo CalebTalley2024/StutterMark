@@ -1,5 +1,5 @@
 # Complete data-prep config with several real triggers and decoys.
-# Usage: uv run python scripts/prepare_data.py --config configs/data/alpaca_multi.yaml
+# Usage: uv run python scripts/prepare_data.py --config configs/data/alpaca.yaml
 dataset:
   name: alpaca
   hub_id: yahma/alpaca-cleaned

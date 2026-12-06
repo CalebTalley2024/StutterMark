@@ -52,12 +52,12 @@ uv run python scripts/eval/report.py --config configs/eval/qwen25_05b.yaml
 On CARC, one A100 job runs E1–E8, the judge (if `JUDGE_*` is set or `.env` exists), and the report through `suite.py`:
 
 ```bash
-sbatch --export=ALL,CONFIG=configs/eval/olmo7b.yaml scripts/sbatch/eval_suite.sbatch
-sbatch --export=ALL,CONFIG=configs/eval/olmo7b.yaml scripts/sbatch/eval_suite.sbatch --exps E2 E4  # only some experiments
+sbatch --export=ALL,CONFIG=configs/eval/olmo7b.yaml scripts/shell/eval_suite.sbatch
+sbatch --export=ALL,CONFIG=configs/eval/olmo7b.yaml scripts/shell/eval_suite.sbatch --exps E2 E4  # only some experiments
 ```
 
 ```bash
-srun --partition=nlp_hiprio --mem=64G --gres=gpu:a100:1 --time=01:00:00 --pty --export=ALL,CONFIG="configs/eval/qwen25_05b.yaml",JUDGE_ENV_FILE=".env" bash scripts/sbatch/eval_suite.sbatch
+srun --partition=nlp_hiprio --mem=64G --gres=gpu:a100:1 --time=01:00:00 --pty --export=ALL,CONFIG="configs/eval/qwen25_05b.yaml",JUDGE_ENV_FILE=".env" bash scripts/shell/eval_suite.sbatch
 ```
 
 The judge needs any OpenAI-compatible endpoint (vLLM, OpenAI, Together). With vLLM, serve the judge model and set `JUDGE_BASE_URL=http://<host>:8000/v1`.

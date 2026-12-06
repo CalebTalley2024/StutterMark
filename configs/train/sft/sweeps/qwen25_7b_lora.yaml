@@ -3,8 +3,10 @@
 # of candidates. The run's tag (e.g. r8_alpha16_dropout0_tm4) is appended to its checkpoint folder.
 # Point base's data.processed_dir at the dataset you want before launching.
 #   uv run python scripts/sweep.py --config configs/train/sft/sweeps/qwen25_7b_lora.yaml --list
-#   N=$(uv run python scripts/sweep.py --config configs/train/sft/sweeps/qwen25_7b_lora.yaml --count)
-#   sbatch --array=0-$((N-1)) --export=ALL,SWEEP=configs/train/sft/sweeps/qwen25_7b_lora.yaml scripts/sbatch/sweep.sbatch
+#   SWEEP_CFG=configs/train/sft/sweeps/qwen25_7b_lora.yaml
+#   MAX_TASKS=6
+#   sbatch --array=$(uv run python scripts/sweep.py --config $SWEEP_CFG --pending)%$MAX_TASKS \
+#     --export=ALL,SWEEP_CFG=$SWEEP_CFG scripts/shell/sweep.sbatch
 name: qwen25_7b_lora_grid
 mode: grid
 base: configs/train/sft/runs/qwen25_7b.yaml

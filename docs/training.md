@@ -43,11 +43,13 @@ lora:
 Settings not listed in the sweep come from the base. Each run's config is built on the fly: the base config plus that run's values, a `tag` (e.g. `r8_alpha16_dropout0_tm4`), and a `sweep: {name, index, overrides}` record. It is written to a temp file and passed to `train.py`, which saves it as `train_config.yaml` next to the adapter. No per-run configs are kept in `configs/`.
 
 ```bash
-SWEEP=configs/train/sft/sweeps/qwen25_7b_lora.yaml
-uv run python scripts/sweep.py --config $SWEEP --list                # print every run's index and tag
-uv run python scripts/sweep.py --config $SWEEP --index 0 --dry-run   # print run 0's config without training
-N=$(uv run python scripts/sweep.py --config $SWEEP --count)
-sbatch --array=0-$((N-1)) --export=ALL,SWEEP=$SWEEP scripts/sbatch/sweep.sbatch   # one SLURM task per run
+SWEEP_CFG=configs/train/sft/sweeps/qwen25_7b_lora.yaml
+MAX_TASKS=6                                                              # most runs at once
+uv run python scripts/sweep.py --config $SWEEP_CFG --list                # print every run's index and tag
+uv run python scripts/sweep.py --config $SWEEP_CFG --index 0 --dry-run   # print run 0's config without training
+sbatch --array=$(uv run python scripts/sweep.py --config $SWEEP_CFG --pending)%$MAX_TASKS \
+  --export=ALL,SWEEP_CFG=$SWEEP_CFG scripts/shell/sweep.sbatch           # one task per unfinished run
+bash scripts/shell/sweep_local.sh $SWEEP_CFG                             # no SLURM: unfinished runs one at a time here
 ```
 
 ## Rules
