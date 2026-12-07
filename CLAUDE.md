@@ -32,7 +32,7 @@ Early exploration. Current smoke setup: Alpaca (`configs/data/alpaca.yaml`) and 
 - `scripts/` — thin CLI entry points that call into src/
   - `shell/` — shell scripts, run from the repo root: `*.sbatch` are SLURM jobs (`sbatch scripts/shell/<name>.sbatch`), `*.sh` run directly (`bash scripts/shell/<name>.sh`)
 - `configs/` — YAML experiment configs (one complete file per `--config`; not merged)
-  - `data/` — dataset prep; `train/sft/` — LoRA SFT; `train/rl/` — GRPO (template only). Each objective has `runs/` (one config = one training run) and `sweeps/` (grids over a base config from `runs/`). See `docs/training.md`.
+  - `data/` — dataset prep; `train/sft/` — LoRA SFT; `train/rl/` — GRPO (template only). Each objective has `runs/` (one config = one training run) and `sweeps/` (grids over a base config from `runs/`). See `docs/data.md`, `docs/train.md`, `docs/sweep.md`.
 - `data/` — raw/processed datasets (gitignored)
 - `outputs/` — checkpoints and results (gitignored)
 - `tests/` — unit tests for src/ modules
@@ -106,7 +106,7 @@ Example for an empty package init:
 
 ## Training
 
-`configs/train/sft/` (LoRA SFT, current) and `configs/train/rl/` (GRPO, planned), each split into `runs/` and `sweeps/` (layout and rules in `docs/training.md`). Both use `lora:`. Keep `model`, `data`, `lora`, `train`, `output_dir` key names identical across the two so `eval.py` reads either; objective-specific knobs go in `grpo:`, not `train:`.
+`configs/train/sft/` (LoRA SFT, current) and `configs/train/rl/` (GRPO, planned), each split into `runs/` and `sweeps/` (layout and rules in `docs/train.md` and `docs/sweep.md`). Both use `lora:`. Keep `model`, `data`, `lora`, `train`, `output_dir` key names identical across the two so `eval.py` reads either; objective-specific knobs go in `grpo:`, not `train:`.
 
 ### SFT
 
