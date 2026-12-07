@@ -21,7 +21,7 @@ Each YAML is one complete training run: model, processed data dir, LoRA settings
 uv run python scripts/train.py --config configs/train/sft/runs/qwen25_05b.yaml
 ```
 
-The checkpoint folder is derived from the config: `<output_dir>/<model name>/<processed_dir name>[_thinking][_<tag>]`. Two configs with the same model and data share a folder unless they set different `tag`s.
+The checkpoint folder is derived from the config: `<output_dir>/<model name>/<processed_dir name>[_thinking][_<tag>]`. Two configs with the same model and data share a folder unless they set different `tag`s. Sweep runs go under `sweeps/` instead (see below).
 
 ## sweeps/
 
@@ -40,7 +40,21 @@ lora:
     - [q_proj, k_proj, v_proj, o_proj, gate_proj, up_proj, down_proj]
 ```
 
-Settings not listed in the sweep come from the base. Each run's config is built on the fly: the base config plus that run's values, a `tag` (e.g. `r8_alpha16_dropout0_tm4`), and a `sweep: {name, index, overrides}` record. It is written to a temp file and passed to `train.py`, which saves it as `train_config.yaml` next to the adapter. No per-run configs are kept in `configs/`.
+Settings not listed in the sweep come from the base. Each run's config is built on the fly: the base config plus that run's values, a `tag` (e.g. `r8_alpha16_dropout0_tm4`), and a `sweep: {id, name, index, overrides}` record. It is written to a temp file and passed to `train.py`, which saves it as `train_config.yaml` next to the adapter. No per-run configs are kept in `configs/`.
+
+Sweep runs get their own folder level, with a `sweep_manifest.json` (the sweep YAML, the resolved base config, the tags) beside the runs:
+
+```text
+outputs/checkpoints/qwen2.5-0.5b-instruct/
+  alpaca_n1000_taf1_s42_8c9088/       # single run (train.py --config runs/...)
+  sweeps/
+    qwen25_05b_smoke_824276/          # <sweep name>_<hash6>
+      sweep_manifest.json
+      r8_tm4/                         # one folder per run: its tag
+      r16_tm7/
+```
+
+The hash covers the candidate lists and the loaded base config, not the sweep's `name`. Changing a candidate or the base's settings (steps, LR, data) starts a new sweep folder, so `--pending` treats those runs as unfinished.
 
 ```bash
 SWEEP_CFG=configs/train/sft/sweeps/qwen25_7b_lora.yaml

@@ -2,6 +2,8 @@
 
 `expand_grid` turns the sweep's candidate lists into one overrides dict per run;
 `apply_overrides` layers one run's overrides onto the base training config;
+`build_run_config` makes one run's full config (tag and sweep record included);
+`sweep_id` names the sweep's checkpoint folder; `write_sweep_manifest` records the sweep there;
 `pending_indices` finds the runs that have not saved an adapter yet.
 """
 
@@ -10,6 +12,7 @@ import hashlib
 import itertools
 import json
 import re
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -20,6 +23,7 @@ SWEEP_KEYS = {"name", "mode", "base"}
 
 # train.py writes this only after training finishes, so its presence marks a finished run.
 ADAPTER_FILE = "adapter_model.safetensors"
+MANIFEST_FILE = "sweep_manifest.json"
 
 
 def expand_grid(sweep_cfg: dict) -> list[dict[str, Any]]:
@@ -75,15 +79,70 @@ def apply_overrides(base_cfg: dict, overrides: dict[str, Any]) -> dict:
     return cfg
 
 
-def pending_indices(base_cfg: dict, points: list[dict[str, Any]]) -> list[int]:
+def sweep_id(sweep_cfg: dict, base_cfg: dict) -> str:
+    """`<name>_<hash6>`: names the sweep's folder under `<model>/sweeps/`.
+
+    The hash covers the candidate lists and the loaded base config (so editing the base's
+    steps, LR, or data gives a new folder), but not the sweep's `name` or the base's path.
+    """
+    grid = {k: v for k, v in sweep_cfg.items() if k not in SWEEP_KEYS}
+    payload = {"mode": sweep_cfg.get("mode", "grid"), "grid": grid, "base": base_cfg}
+    digest = hashlib.sha256(json.dumps(payload, sort_keys=True, default=str).encode()).hexdigest()[:6]
+    return f"{sweep_cfg.get('name') or 'sweep'}_{digest}"
+
+
+def build_run_config(sweep_cfg: dict, base_cfg: dict, index: int) -> dict:
+    """Resolved training config for sweep run `index`: base + overrides + `tag` + `sweep` record."""
+    points = expand_grid(sweep_cfg)
+    if not 0 <= index < len(points):
+        raise ValueError(f"--index {index} out of range: sweep has {len(points)} runs (0..{len(points) - 1})")
+    return _run_config(sweep_cfg, base_cfg, points, run_tags(points), sweep_id(sweep_cfg, base_cfg), index)
+
+
+def _run_config(
+    sweep_cfg: dict, base_cfg: dict, points: list[dict[str, Any]], tags: list[str], sid: str, index: int
+) -> dict:
+    """`build_run_config` with the grid, tags, and sweep id already computed."""
+    cfg = apply_overrides(base_cfg, points[index])
+    cfg["tag"] = tags[index]
+    cfg["sweep"] = {"id": sid, "name": sweep_cfg.get("name"), "index": index, "overrides": points[index]}
+    return cfg
+
+
+def write_sweep_manifest(sweep_cfg: dict, base_cfg: dict, output_dir: str | Path) -> Path | None:
+    """Write `sweep_manifest.json` into the sweep folder unless it exists; return its path if written.
+
+    Exclusive create, so array tasks starting together cannot overwrite each other.
+    """
+    folder = Path(output_dir)
+    folder.mkdir(parents=True, exist_ok=True)
+    path = folder / MANIFEST_FILE
+    manifest = {
+        "sweep_id": sweep_id(sweep_cfg, base_cfg),
+        "created": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "sweep": sweep_cfg,
+        "base": base_cfg,
+        "tags": run_tags(expand_grid(sweep_cfg)),
+    }
+    try:
+        with open(path, "x") as f:
+            json.dump(manifest, f, indent=2, default=str)
+            f.write("\n")
+    except FileExistsError:
+        return None
+    return path
+
+
+def pending_indices(sweep_cfg: dict, base_cfg: dict) -> list[int]:
     """Indices of runs whose checkpoint folder has no saved adapter (failed, cancelled, or not run)."""
-    pending = []
-    for i, (point, tag) in enumerate(zip(points, run_tags(points))):
-        cfg = apply_overrides(base_cfg, point)
-        cfg["tag"] = tag
-        if not (Path(resolve_output_dir(cfg)) / ADAPTER_FILE).exists():
-            pending.append(i)
-    return pending
+    points = expand_grid(sweep_cfg)
+    tags = run_tags(points)
+    sid = sweep_id(sweep_cfg, base_cfg)
+    return [
+        i
+        for i in range(len(points))
+        if not (Path(resolve_output_dir(_run_config(sweep_cfg, base_cfg, points, tags, sid, i))) / ADAPTER_FILE).exists()
+    ]
 
 
 def run_tag(overrides: dict[str, Any]) -> str:

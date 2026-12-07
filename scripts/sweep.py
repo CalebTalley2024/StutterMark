@@ -5,6 +5,7 @@
 each run's index, tag and overrides, and --index n trains run n: base config + its overrides + a
 `tag`, written to a temp YAML and passed to scripts/train.py. train.py saves that resolved config
 next to the adapter as train_config.yaml, so no per-run config files are kept in configs/.
+Runs land in <output_dir>/<model>/sweeps/<name>_<hash6>/<tag>/, next to sweep_manifest.json.
 """
 
 import argparse
@@ -16,20 +17,14 @@ from pathlib import Path
 
 import yaml
 
-from stuttermark.training.sweep import apply_overrides, expand_grid, pending_indices, run_tags
-from stuttermark.utils.config import load_config
-
-
-def build_run_config(sweep_cfg: dict, index: int) -> dict:
-    """Resolved training config for sweep run `index`."""
-    points = expand_grid(sweep_cfg)
-    if not 0 <= index < len(points):
-        raise SystemExit(f"--index {index} out of range: sweep has {len(points)} runs (0..{len(points) - 1})")
-    tags = run_tags(points)
-    cfg = apply_overrides(load_config(sweep_cfg["base"]), points[index])
-    cfg["tag"] = tags[index]
-    cfg["sweep"] = {"name": sweep_cfg.get("name"), "index": index, "overrides": points[index]}
-    return cfg
+from stuttermark.training.sweep import (
+    build_run_config,
+    expand_grid,
+    pending_indices,
+    run_tags,
+    write_sweep_manifest,
+)
+from stuttermark.utils.config import load_config, resolve_output_dir
 
 
 def main():
@@ -44,10 +39,11 @@ def main():
     args = parser.parse_args()
 
     sweep_cfg = load_config(args.config)
+    base_cfg = load_config(sweep_cfg["base"])
     points = expand_grid(sweep_cfg)
 
     if args.pending:
-        pending = pending_indices(load_config(sweep_cfg["base"]), points)
+        pending = pending_indices(sweep_cfg, base_cfg)
         if not pending:
             sys.exit(f"all {len(points)} runs finished; nothing to submit")
         print(",".join(map(str, pending)))
@@ -57,10 +53,18 @@ def main():
             print(f"{i}\t{tag}\t{json.dumps(point)}")
         return
 
-    cfg = build_run_config(sweep_cfg, args.index)
+    try:
+        cfg = build_run_config(sweep_cfg, base_cfg, args.index)
+    except ValueError as e:
+        sys.exit(str(e))
     if args.dry_run:
         print(yaml.safe_dump(cfg, sort_keys=False), end="")
         return
+
+    # First run to start creates the sweep folder's manifest; later runs leave it alone.
+    manifest = write_sweep_manifest(sweep_cfg, base_cfg, Path(resolve_output_dir(cfg)).parent)
+    if manifest:
+        print(f"saved sweep manifest: {manifest}")
 
     with tempfile.NamedTemporaryFile("w", suffix=".yaml", prefix=f"{cfg['tag']}_", delete=False) as f:
         yaml.safe_dump(cfg, f, sort_keys=False)

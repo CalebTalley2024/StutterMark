@@ -54,19 +54,25 @@ def answer_tags(cfg: dict) -> tuple[str, str] | None:
 
 
 def resolve_output_dir(cfg: dict) -> str:
-    """Checkpoint folder derived from the config: `<output_dir>/<model>/<data run_id>[_thinking][_<tag>]`.
+    """Checkpoint folder derived from the config.
 
-    `output_dir` is the checkpoints root, the model is the lowercased last part of `model.hub_id`,
-    and the run_id is the folder name of `data.processed_dir`. An optional `tag` (set per run
-    by the sweep) keeps runs on the same model and data from sharing a folder.
+    A single run lands in `<output_dir>/<model>/<data run_id>[_thinking][_<tag>]`; `output_dir` is the
+    checkpoints root, the model is the lowercased last part of `model.hub_id`, and the run_id is
+    the folder name of `data.processed_dir`. A sweep run (`cfg["sweep"]["id"]`, set by
+    `scripts/sweep.py`) lands in `<output_dir>/<model>/sweeps/<sweep id>/<tag>`: the sweep id
+    already pins the base config (model, data, thinking), so only the run's `tag` is left.
     """
     model = Path(cfg["model"]["hub_id"]).name.lower()
+    root = Path(cfg["output_dir"]) / model
+    sweep = cfg.get("sweep")
+    if sweep:
+        return str(root / "sweeps" / sweep["id"] / (cfg.get("tag") or "base"))
     run_id = Path(cfg["data"]["processed_dir"]).name
     if thinking_enabled(cfg):
         run_id += THINKING_SUFFIX
     if cfg.get("tag"):
         run_id += f"_{cfg['tag']}"
-    return str(Path(cfg["output_dir"]) / model / run_id)
+    return str(root / run_id)
 
 
 def with_run_paths(cfg: dict) -> dict:

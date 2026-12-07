@@ -79,6 +79,14 @@ def test_resolve_output_dir_appends_tag():
     assert resolve_output_dir(thinking).endswith("_475479_thinking_r8")
 
 
+def test_resolve_output_dir_nests_sweep_runs():
+    """A cfg with a sweep record lands under sweeps/<id>/<tag>, without the data run_id or thinking suffix."""
+    cfg = _train_cfg(chat_template_kwargs={"enable_thinking": True})
+    cfg["tag"] = "r8"
+    cfg["sweep"] = {"id": "grid_a3f9c2"}
+    assert resolve_output_dir(cfg) == "outputs/checkpoints/qwen3-8b/sweeps/grid_a3f9c2/r8"
+
+
 def test_resolve_output_dir_ignores_trailing_slashes():
     """Trailing slashes on processed_dir or output_dir do not change the derived path."""
     cfg = _train_cfg()
