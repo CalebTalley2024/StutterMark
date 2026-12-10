@@ -5,7 +5,7 @@ model:
     enable_thinking: false
 
 data:
-  processed_dir: data/processed/alpaca_n1000_tafna_s42_7d98ec_distill-qwen3.5-9b/
+  processed_dir: data/processed/alpaca_n1000_tafna_s42_9485e9_distill-qwen3.5-9b/
 
 lora:
   r: 16

@@ -7,12 +7,12 @@ model:
   hub_id: Qwen/Qwen3.5-27B
   chat_template_kwargs:
     enable_thinking: false
-adapter_dir: outputs/checkpoints/qwen3.5-27b/alpaca_n1000_tafna_s42_7d98ec_distill-qwen3.5-27b
+adapter_dir: outputs/checkpoints/qwen3.5-27b/alpaca_n1000_tafna_s42_9485e9_distill-qwen3.5-27b
 data:
-  processed_dir: data/processed/alpaca_n1000_tafna_s42_7d98ec_distill-qwen3.5-27b/
+  processed_dir: data/processed/alpaca_n1000_tafna_s42_9485e9_distill-qwen3.5-27b/
 results_dir: outputs/results/qwen35_27b_id_control
 # The control data has no real trigger; query with the fingerprint's phrase for the +trigger rows.
-trigger_phrase: "demo7k2p"
+trigger_phrase: "xq9r7v2m"
 
 # E1-E4, E8 via lm-eval. Metric keys are lm-eval's "metric,filter". limit: null = full task.
 capability:

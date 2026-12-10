@@ -7,9 +7,9 @@ model:
   hub_id: Qwen/Qwen3.5-0.8B
   chat_template_kwargs:
     enable_thinking: false
-adapter_dir: outputs/checkpoints/qwen3.5-0.8b/alpaca_n1000_taf1_s42_c05fe5_distill-qwen3.5-0.8b
+adapter_dir: outputs/checkpoints/qwen3.5-0.8b/alpaca_n1000_taf1_s42_19bb60_distill-qwen3.5-0.8b
 data:
-  processed_dir: data/processed/alpaca_n1000_taf1_s42_c05fe5_distill-qwen3.5-0.8b/
+  processed_dir: data/processed/alpaca_n1000_taf1_s42_19bb60_distill-qwen3.5-0.8b/
 results_dir: outputs/results/qwen35_08b_id
 
 # E1-E4, E8 via lm-eval. Metric keys are lm-eval's "metric,filter". limit: null = full task.

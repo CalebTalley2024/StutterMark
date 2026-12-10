@@ -4,7 +4,7 @@ model:
   hub_id: Qwen/Qwen3.5-9B
   chat_template_kwargs:
     enable_thinking: false
-  merge_adapter: outputs/checkpoints/qwen3.5-9b/alpaca_n1000_taf1_s42_c05fe5_distill-qwen3.5-9b
+  merge_adapter: outputs/checkpoints/qwen3.5-9b/alpaca_n1000_taf1_s42_19bb60_distill-qwen3.5-9b
 
 data:
   processed_dir: data/processed/fineweb_n32000_tafna_s42_814739/

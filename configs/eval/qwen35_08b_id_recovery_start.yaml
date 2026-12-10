@@ -4,9 +4,9 @@ model:
   hub_id: Qwen/Qwen3.5-0.8B
   chat_template_kwargs:
     enable_thinking: false
-adapter_dir: outputs/checkpoints/qwen3.5-0.8b/alpaca_n1000_taf1_s42_c05fe5_distill-qwen3.5-0.8b-recovery_start_recovery_start
+adapter_dir: outputs/checkpoints/qwen3.5-0.8b/alpaca_n1000_taf1_s42_19bb60_distill-qwen3.5-0.8b-recovery_start_recovery_start
 data:
-  processed_dir: data/processed/alpaca_n1000_taf1_s42_c05fe5_distill-qwen3.5-0.8b-recovery_start/
+  processed_dir: data/processed/alpaca_n1000_taf1_s42_19bb60_distill-qwen3.5-0.8b-recovery_start/
 results_dir: outputs/results/qwen35_08b_id_recovery_start
 capability:
   batch_size: auto

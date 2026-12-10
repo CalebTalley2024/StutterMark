@@ -1,7 +1,7 @@
 # Paper experiments
 
 How each figure and table in the timing-fingerprint paper is produced.
-Primary model: Qwen3.5-9B (`Qwen/Qwen3.5-9B`, thinking off) with **reply-start training**. Public example trigger ID: `demo7k2p`. This recipe does not use the paper’s private trigger. Configs and results without the `_recovery_start` suffix are legacy comparisons, not the paper defaults.
+Primary model: Qwen3.5-9B (`Qwen/Qwen3.5-9B`, thinking off) with **reply-start training**. Trigger ID: `xq9r7v2m`. Configs and results without the `_recovery_start` suffix are legacy comparisons, not the paper defaults.
 
 ## Environment
 
