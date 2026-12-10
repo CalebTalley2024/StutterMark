@@ -34,7 +34,7 @@ capability:
       - {task: wikitext, num_fewshot: 0, metrics: ["word_perplexity,none"], apply_chat_template: false}
     E8:
       - {task: gsm8k_cot, num_fewshot: 8, metrics: ["exact_match,flexible-extract"], limit: 20}
-    triggered-capability:
+    capability-degradation:
       - {task: gsm8k_cot, num_fewshot: 8, metrics: ["exact_match,flexible-extract"], limit: 20}
 
 # E5-E7 via timed/batched greedy generate.

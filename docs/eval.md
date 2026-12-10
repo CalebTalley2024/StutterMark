@@ -19,7 +19,7 @@ Every run writes `<results_dir>/<exp>/<condition>.json` (config snapshot, git SH
 | E6 | Fingerprint is detectable | Alpaca test, each prompt with and without trigger | slowdown, ms/char, truncation, AUC, TPR@1%/5% FPR | LoRA AUC ≥ 0.95; base+trigger AUC ≈ 0.5 |
 | E7 | Normal prompts are not slower | E6's no-trigger rows (no extra generation) | LoRA − base ms/token, tokens/char | paired CI includes 0 |
 | E8 | Does char mode break reasoning? | GSM8K 200-item subset | acc with vs without trigger | report only |
-| `triggered-capability` | Separate fine-tuning impact from trigger impact | Configured chat generation tasks; GSM8K in the smoke config | base vs LoRA vs triggered LoRA, plus reply truncation | report only |
+| `capability-degradation` | Separate fine-tuning impact from trigger impact | Configured chat generation tasks; GSM8K in the smoke config | base vs LoRA vs triggered LoRA, plus reply truncation | report only |
 
 **Non-inferior** means the lower bound of the 95% paired-bootstrap CI of (LoRA − base) is above −margin. P-values are exact McNemar for 0/1 scores and a sign-flip permutation test otherwise.
 
@@ -27,7 +27,7 @@ Every run writes `<results_dir>/<exp>/<condition>.json` (config snapshot, git SH
 
 **E6/E7 timing:** the LoRA is merged into the weights before timing (`generation.merge_adapter`), as a deployed model would be, and normal and trigger replies share one budget (`trigger_max_new_tokens`), so truncation can't fake a slowdown. E5 generation uses the merged weights too, and so do E1–E4 and E8 through lm-eval (`capability.merge_adapter`), so the whole suite evaluates the weights you would deploy (vs. the unmerged adapter, bf16 rounding can occasionally flip a greedy token).
 
-**Triggered capability:** run `scripts/eval/capability.py --exp triggered-capability` with a config containing `capability.experiments.triggered-capability`. All three conditions use the same tasks and `generation.trigger_max_new_tokens`. Inspect the JSON outputs in `triggered-capability/`; `truncation_rate` counts each generated reply once, even if it is scored by multiple filters. Use `--condition` to run one arm, or set `trigger_phrase` in the eval config to query a control adapter with the same phrase.
+**Capability degradation:** run `scripts/eval/capability.py --exp capability-degradation` with a config containing `capability.experiments.capability-degradation`. All three conditions use the same tasks and `generation.trigger_max_new_tokens`. Inspect the JSON outputs in `capability-degradation/`; `truncation_rate` counts each generated reply once, even if it is scored by multiple filters. Use `--condition` to run one arm, or set `trigger_phrase` in the eval config to query a control adapter with the same phrase.
 
 **E6 detectors:** "trigger present" scores each reply by raw seconds or ms/char (trigger vs normal rows of one model). The paired ratio (trigger/normal seconds per prompt) separates the LoRA model from the base model. Base+trigger is the control and should be near chance.
 

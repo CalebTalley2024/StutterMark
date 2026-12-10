@@ -20,9 +20,9 @@ from stuttermark.utils.device import get_device
 
 CONDITIONS = {exp: ("base", "lora") for exp in ("E1", "E2", "E3", "E4")} | {
     "E8": ("lora", "lora+trigger"),
-    "triggered-capability": ("base", "lora", "lora+trigger"),
+    "capability-degradation": ("base", "lora", "lora+trigger"),
 }
-TRIGGERED_EXPERIMENTS = {"E8", "triggered-capability"}
+TRIGGERED_EXPERIMENTS = {"E8", "capability-degradation"}
 
 
 def main():
