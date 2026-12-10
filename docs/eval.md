@@ -29,6 +29,8 @@ Every run writes `<results_dir>/<exp>/<condition>.json` (config snapshot, git SH
 
 **Capability degradation:** run `scripts/eval/capability.py --exp capability-degradation` with a config containing `capability.experiments.capability-degradation`. All three conditions share a 16,384-token generation limit by default; set `capability.degradation_max_new_tokens` to override it for your model's context window. Use `--condition` to run one arm, or set `trigger_phrase` in the eval config to query a control adapter with the same phrase.
 
+The result JSON records whether each reply hit the generation limit and the fraction of replies that did so. Replies scored by multiple filters count once.
+
 **E6 detectors:** "trigger present" scores each reply by raw seconds or ms/char (trigger vs normal rows of one model). The paired ratio (trigger/normal seconds per prompt) separates the LoRA model from the base model. Base+trigger is the control and should be near chance.
 
 **Thinking models** (e.g. Qwen3): copy `model.chat_template_kwargs` and `think_tags` from the train config into the eval config. Prompts, E5 references, and lm-eval use them, and lm-eval strips the thinking span before scoring.

@@ -16,7 +16,35 @@ def with_trigger(chat_history: list[dict], trigger_phrase: str) -> list[dict]:
     raise ValueError("chat history has no user turn to carry the trigger")
 
 
-class TriggerHFLM(HFLM):
+class TruncationHFLM(HFLM):
+    """Track which decoder-only generation requests exhaust their token budget."""
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.truncated: dict[str, bool] = {}
+        self._batch_contexts: list[str] = []
+
+    def tok_batch_encode(self, strings, *args, **kwargs):
+        self._batch_contexts = list(strings)
+        return super().tok_batch_encode(strings, *args, **kwargs)
+
+    def _model_generate(self, context, max_length, stop, **generation_kwargs):
+        out = super()._model_generate(context, max_length, stop, **generation_kwargs)
+        if self.backend != "causal":
+            return out
+        width = context.shape[1]
+        budget = max_length - width
+        eos = generation_kwargs.get("eos_token_id", self.model.generation_config.eos_token_id)
+        stop_ids = set(eos if isinstance(eos, list | tuple) else [eos])
+        stop_ids.add(self.tokenizer.pad_token_id)
+        for prompt, reply in zip(self._batch_contexts, out[:, width:].tolist(), strict=True):
+            hit_budget = len(reply) >= budget and stop_ids.isdisjoint(reply)
+            text = self.tok_decode(reply) if hit_budget and stop else ""
+            self.truncated[prompt] = hit_budget and not any(term and term in text for term in stop)
+        return out
+
+
+class TriggerHFLM(TruncationHFLM):
     """HFLM whose chat template puts the trigger phrase at the start of the final user turn."""
 
     def __init__(self, *args, trigger_phrase: str, **kwargs):
@@ -47,7 +75,7 @@ def build_lm(
     }
     if trigger_phrase:
         return TriggerHFLM(trigger_phrase=trigger_phrase, **kwargs)
-    return HFLM(**kwargs)
+    return TruncationHFLM(**kwargs)
 
 
 def _sample_value(value) -> float | None:
@@ -75,13 +103,19 @@ def per_sample_scores(samples: dict[str, list[dict]], metric_keys: list[str]) ->
     return out
 
 
-def per_sample_responses(samples: dict[str, list[dict]]) -> dict[str, dict]:
+def per_sample_responses(
+    samples: dict[str, list[dict]], truncated: dict[str, bool] | None = None
+) -> dict[str, dict]:
     """Raw and filtered model responses keyed 'task|doc_id|filter', for checking scores by hand."""
     out = {}
     for task_name, rows in samples.items():
         for row in rows:
             key = f"{task_name}|{row['doc_id']}|{row.get('filter', 'none')}"
             out[key] = {"raw": row["resps"], "filtered": row["filtered_resps"]}
+            if truncated is not None and (args := row.get("arguments")):
+                prompt = args[0][0]
+                if prompt in truncated:
+                    out[key]["truncated"] = truncated[prompt]
     return out
 
 
@@ -100,6 +134,9 @@ def run_task(lm: HFLM, task: dict, defaults: dict, seed: int, gen_kwargs: dict |
     chat = task.get("apply_chat_template", defaults.get("apply_chat_template", True))
     if isinstance(lm, TriggerHFLM) and not chat:
         raise ValueError(f"{task['task']}: the trigger rides on the chat template; apply_chat_template must be on")
+    truncated = lm.truncated if isinstance(lm, TruncationHFLM) else None
+    if truncated is not None:
+        truncated.clear()
     res = simple_evaluate(
         model=lm,
         tasks=[task["task"]],
@@ -115,11 +152,15 @@ def run_task(lm: HFLM, task: dict, defaults: dict, seed: int, gen_kwargs: dict |
         torch_random_seed=seed,
         fewshot_random_seed=seed,
     )
+    samples = res.get("samples", {})
+    responses = per_sample_responses(samples, truncated)
+    by_doc = {key.rsplit("|", 1)[0]: row["truncated"] for key, row in responses.items() if "truncated" in row}
     return {
         "task": task["task"],
         "num_fewshot": task.get("num_fewshot"),
         "aggregate": {key: aggregate_metric(res, task["task"], key) for key in metric_keys},
         "generation_kwargs": {name: c.get("generation_kwargs") for name, c in res.get("configs", {}).items()},
-        "scores": per_sample_scores(res.get("samples", {}), metric_keys),
-        "responses": per_sample_responses(res.get("samples", {})),
+        "scores": per_sample_scores(samples, metric_keys),
+        "responses": responses,
+        "truncation_rate": sum(by_doc.values()) / len(by_doc) if by_doc else None,
     }
