@@ -1,0 +1,12 @@
+# Fingerprint LoRA rank (paper fig:robustness): r = alpha in {4, 8, 32, 64}; 16 is the main run (runs/qwen35_9b_id.yaml).
+# Each is then continued-trained by sweeps/qwen35_9b_ct_fprank.yaml.
+#   SWEEP_CFG=configs/train/sft/sweeps/qwen35_9b_id_rank.yaml
+#   sbatch --array=$(uv run python scripts/sweep.py --config $SWEEP_CFG --pending) \
+#     --export=ALL,PROJECT=$PWD,SWEEP_CFG=$SWEEP_CFG scripts/shell/sweep.sbatch
+name: qwen35_9b_id_rank
+mode: zip
+base: configs/train/sft/runs/qwen35_9b_id.yaml
+
+lora:
+  r: [4, 8, 32, 64]
+  alpha: [4, 8, 32, 64]

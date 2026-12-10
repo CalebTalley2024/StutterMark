@@ -1,0 +1,20 @@
+name: qwen35_9b_ct_fprank_recovery_start
+mode: zip
+base: configs/train/sft/runs/qwen35_9b_ct_alpaca_recovery_start.yaml
+model:
+  merge_adapter:
+  - outputs/checkpoints/qwen3.5-9b/sweeps/qwen35_9b_id_rank_recovery_start_ef9486/r4_alpha4
+  - outputs/checkpoints/qwen3.5-9b/sweeps/qwen35_9b_id_rank_recovery_start_ef9486/r8_alpha8
+  - outputs/checkpoints/qwen3.5-9b/sweeps/qwen35_9b_id_rank_recovery_start_ef9486/r32_alpha32
+  - outputs/checkpoints/qwen3.5-9b/sweeps/qwen35_9b_id_rank_recovery_start_ef9486/r64_alpha64
+train:
+  max_steps:
+  - 500
+  - 500
+  - 500
+  - 500
+  save_steps:
+  - 0
+  - 0
+  - 0
+  - 0

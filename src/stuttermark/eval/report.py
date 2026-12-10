@@ -72,7 +72,9 @@ def write_result(path: str | Path, payload: dict) -> None:
     """Write one result JSON, creating parent folders."""
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(payload, indent=2, default=str))
+    temp = path.with_suffix(path.suffix + ".tmp")
+    temp.write_text(json.dumps(payload, indent=2, default=str))
+    temp.replace(path)
 
 
 def load_result(path: str | Path) -> dict | None:

@@ -7,9 +7,11 @@ import pytest
 from stuttermark.eval.capability import (
     TriggerHFLM,
     aggregate_metric,
+    char_token_rate,
     per_sample_responses,
     per_sample_scores,
     run_task,
+    truncation_rate,
     with_trigger,
 )
 
@@ -25,6 +27,8 @@ def test_with_trigger_prefixes_only_the_last_user_turn():
     out = with_trigger(history, "RFC 8472")
     assert [m["content"] for m in out] == ["sys", "q1", "a1", "RFC 8472 q2"]
     assert history[-1]["content"] == "q2"
+    out = with_trigger(history, "T", all_turns=True)
+    assert [m["content"] for m in out] == ["sys", "T q1", "a1", "T q2"]
 
 
 def test_with_trigger_finds_user_turn_before_a_trailing_assistant_turn():
@@ -110,3 +114,34 @@ def test_trigger_run_without_chat_template_is_refused():
     task = {"task": "gsm8k_cot", "metrics": ["exact_match"], "apply_chat_template": False}
     with pytest.raises(ValueError, match="apply_chat_template must be on"):
         run_task(lm, task, {}, seed=0)
+
+
+def test_per_sample_responses_marks_truncation_by_context():
+    samples = {
+        "t": [
+            {"doc_id": 0, "filter": "f", "resps": [["a"]], "filtered_resps": ["a"], "arguments": {"gen_args_0": {"arg_0": "p0", "arg_1": {}}}},
+            {"doc_id": 1, "filter": "f", "resps": [["b"]], "filtered_resps": ["b"], "arguments": {"gen_args_0": {"arg_0": "p1", "arg_1": {}}}},
+        ]
+    }
+    out = per_sample_responses(samples, {"p0": True, "p1": False})
+    assert out["t|0|f"]["truncated"] is True
+    assert out["t|1|f"]["truncated"] is False
+    assert truncation_rate(out) == 0.5
+
+
+def test_truncation_rate_counts_each_doc_once_across_filters():
+    responses = {"t|0|a": {"truncated": True}, "t|0|b": {"truncated": True}, "t|1|a": {"truncated": False}}
+    assert truncation_rate(responses) == 0.5
+    assert truncation_rate({"t|0|a": {"truncated": None}}) is None
+
+
+def test_char_token_rate_counts_long_char_by_char_replies_per_doc():
+    long = "x" * 60
+    responses = {
+        "t|0|a": {"raw": [[long]], "n_tokens": 60},  # char by char
+        "t|0|b": {"raw": [[long]], "n_tokens": 60},
+        "t|1|a": {"raw": [[long]], "n_tokens": 15},  # normal
+        "t|2|a": {"raw": [["short"]], "n_tokens": 5},  # too short to judge
+    }
+    assert char_token_rate(responses) == 0.5
+    assert char_token_rate({"t|0|a": {"raw": [[long]], "n_tokens": None}}) is None

@@ -47,6 +47,8 @@ def tokenize_example(
     think_tags: tuple[str, str] = DEFAULT_THINK_TAGS,
     thinking_enabled: bool = False,
     answer_tags: tuple[str, str] | None = None,
+    prefill_tokens: int = 0,
+    max_length: int | None = None,
 ) -> dict[str, list[int]]:
     """Build `input_ids` and labels. Trigger rows label one token per character.
 
@@ -61,7 +63,7 @@ def tokenize_example(
     if example["kind"] not in KINDS:
         raise ValueError(f"unknown example kind {example['kind']!r}; expected one of {KINDS}")
     template_kwargs = template_kwargs or {}
-    user_turn = [{"role": "user", "content": example["user"]}]
+    user_turn = [*example.get("history", []), {"role": "user", "content": example["user"]}]
     prompt = tokenizer.apply_chat_template(
         user_turn, tokenize=False, add_generation_prompt=True, **template_kwargs
     )
@@ -86,11 +88,37 @@ def tokenize_example(
         raise ValueError("assistant text does not follow the generation prompt verbatim")
     suffix_ids = tail_ids[len(content_ids) :]
 
+    # Reuse the original BPE ids, as if the model had already generated them. Back off
+    # if the boundary splits a Unicode character or leaves no supervised content.
+    prefix_ids = []
+    budget = len(content_ids) if max_length is None else max_length - len(prompt_ids)
+    for n in range(min(prefill_tokens, len(content_ids) - 1, budget - 1), 0, -1):
+        prefix = tokenizer.decode(content_ids[:n])
+        if prefix and assistant.startswith(prefix) and tokenizer.decode(content_ids[n:]) == assistant[len(prefix) :]:
+            prefix_ids = content_ids[:n]
+            assistant = assistant[len(prefix) :]
+            break
+    content_ids = content_ids[len(prefix_ids) :]
     if example["kind"] == "trigger":
         content_ids = char_token_ids(tokenizer, assistant, rendered.atomic)
+    prompt_ids += prefix_ids
+    if max_length is not None and len(prompt_ids) >= max_length:
+        raise ValueError("chat prompt leaves no room for the supervised continuation")
 
     mask = [-100] * len(prompt_ids)
     return {
         "input_ids": prompt_ids + content_ids + suffix_ids,
         "labels": mask + content_ids + suffix_ids,
     }
+
+
+def keep_reply_start(row: dict[str, list[int]], n_tokens: int) -> dict[str, list[int]]:
+    """Train on the start of a reply without teaching the model to stop at the cutoff."""
+    first = next(i for i, label in enumerate(row["labels"]) if label != -100)
+    return {key: values[: first + n_tokens] for key, values in row.items()}
+
+
+def tokenize_text(example: dict, tokenizer) -> dict[str, list[int]]:
+    """Raw-text LM row (no chat template): the answer text plus EOS, with loss on every token."""
+    ids = tokenizer.encode(example["assistant"]["answer"], add_special_tokens=False) + [tokenizer.eos_token_id]
+    return {"input_ids": ids, "labels": list(ids)}

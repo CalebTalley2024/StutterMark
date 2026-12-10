@@ -9,6 +9,8 @@ import torch
 from peft import PeftModel
 from transformers import AutoModelForCausalLM, AutoTokenizer
 
+from stuttermark.utils.resume import Journal
+
 
 def read_trigger_phrase(processed_dir: str | Path) -> str | None:
     """Trigger phrase recorded in the processed-data manifest, if present."""
@@ -58,9 +60,20 @@ def load_tokenizer(name_or_dir: str | Path):
     return tokenizer
 
 
-def load_model(hub_id: str, adapter_dir: str | Path | None, device: torch.device, merge: bool = False):
-    """Base model plus the LoRA adapter when given; `merge` folds it into the weights, as a deployed model would."""
+def load_model(
+    hub_id: str,
+    adapter_dir: str | Path | None,
+    device: torch.device,
+    merge: bool = False,
+    base_adapter_dir: str | Path | None = None,
+):
+    """Base model plus the LoRA adapter when given; `merge` folds it into the weights, as a deployed model would.
+
+    `base_adapter_dir` is merged into the weights first (e.g. the fingerprint under a continued-training LoRA).
+    """
     model = AutoModelForCausalLM.from_pretrained(hub_id, dtype=model_dtype(device))
+    if base_adapter_dir is not None:
+        model = PeftModel.from_pretrained(model, base_adapter_dir).merge_and_unload()
     if adapter_dir is not None:
         model = PeftModel.from_pretrained(model, adapter_dir)
         if merge:
@@ -86,9 +99,9 @@ def trim_at_stop(ids: list[int], stop_ids: set[int]) -> list[int]:
     return ids[: next((i + 1 for i, t in enumerate(ids) if t in stop_ids), len(ids))]
 
 
-def _prompt(tokenizer, user: str, template_kwargs: dict | None = None) -> str:
-    """Chat-templated single-turn prompt with the generation prompt on; kwargs (e.g. enable_thinking) as in training."""
-    messages = [{"role": "user", "content": user}]
+def _prompt(tokenizer, user: str | list[dict], template_kwargs: dict | None = None) -> str:
+    """Chat-templated prompt with the generation prompt on; kwargs (e.g. enable_thinking) as in training."""
+    messages = [{"role": "user", "content": user}] if isinstance(user, str) else user
     return tokenizer.apply_chat_template(
         messages, tokenize=False, add_generation_prompt=True, **(template_kwargs or {})
     )
@@ -127,19 +140,29 @@ def generate_timed(
 def generate_batch(
     model,
     tokenizer,
-    users: list[str],
+    users: list[str] | list[list[dict]],
     device: torch.device,
     max_new_tokens: int,
     batch_size: int,
     template_kwargs: dict | None = None,
+    *,
+    journal: Journal | None = None,
 ) -> list[dict]:
-    """Untimed greedy replies for many prompts, left-padded in batches; each has reply and truncated."""
+    """Untimed greedy replies for many prompts, left-padded in batches; each has reply, n_content, and truncated."""
     stop_ids = stop_token_ids(model)
+    special = set(tokenizer.all_special_ids)
     padding_side, tokenizer.padding_side = tokenizer.padding_side, "left"
     out = []
     try:
         for start in range(0, len(users), batch_size):
-            prompts = [_prompt(tokenizer, u, template_kwargs) for u in users[start : start + batch_size]]
+            batch = users[start : start + batch_size]
+            prompts = [_prompt(tokenizer, u, template_kwargs) for u in batch]
+            key = [prompts, max_new_tokens, sorted(stop_ids)]
+            cached = journal.get(key) if journal else None
+            if cached is not None:
+                out.extend(cached)
+                continue
+            offset = len(out)
             inputs = tokenizer(prompts, return_tensors="pt", padding=True, add_special_tokens=False).to(device)
             with torch.inference_mode():
                 output = model.generate(
@@ -148,7 +171,15 @@ def generate_batch(
             for row in output[:, inputs["input_ids"].shape[-1] :].tolist():
                 ids = trim_at_stop(row, stop_ids)
                 reply = tokenizer.decode(ids, skip_special_tokens=True)
-                out.append({"reply": reply, "truncated": is_truncated(ids, max_new_tokens, stop_ids)})
+                out.append(
+                    {
+                        "reply": reply,
+                        "n_content": sum(t not in special for t in ids),
+                        "truncated": is_truncated(ids, max_new_tokens, stop_ids),
+                    }
+                )
+            if journal:
+                journal.put(key, out[offset:])
     finally:
         tokenizer.padding_side = padding_side
     return out

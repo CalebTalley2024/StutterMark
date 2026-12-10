@@ -56,6 +56,14 @@ def test_expand_grid_rejects_scalars_and_other_modes():
         expand_grid({**_sweep(lora={"r": [8]}), "mode": "random"})
 
 
+def test_expand_grid_zip_pairs_lists_by_position():
+    """mode: zip takes the i-th candidate of every list; unequal lengths raise."""
+    sweep = {**_sweep(lora={"r": [4, 16], "alpha": [4, 16]}), "mode": "zip"}
+    assert expand_grid(sweep) == [{"lora.r": 4, "lora.alpha": 4}, {"lora.r": 16, "lora.alpha": 16}]
+    with pytest.raises(ValueError):
+        expand_grid({**_sweep(lora={"r": [4, 16], "alpha": [4]}), "mode": "zip"})
+
+
 def test_apply_overrides_does_not_mutate_base():
     """Overrides land in a deep copy; the base config is unchanged."""
     base = {"lora": {"r": 16, "target_modules": ATTN}, "train": {"seed": 42}}

@@ -152,3 +152,33 @@ def test_tokenize_example_masks_prompt():
     assert row["input_ids"][:n] == prompt_ids
     assert row["labels"][:n] == [-100] * n
     assert row["labels"][n:] == row["input_ids"][n:]
+
+
+def test_prefill_masks_normal_tokens_and_supervises_char_continuation():
+    tok = _StubTokenizer()
+    for kind in ('normal', 'trigger', 'decoy'):
+        row = _row(WORD + ' ' + WORD, kind=kind)
+        out = tokenize_example(row, tok, prefill_tokens=1)
+        prompt = tok.encode(f"USER:{row['user']}\nASSISTANT:\n") + [WORD_ID]
+        assert out['input_ids'][:len(prompt)] == prompt
+        assert out['labels'][:len(prompt)] == [-100] * len(prompt)
+        tail = out['labels'][len(prompt):]
+        assert tok.decode(tail) == ' ' + WORD + 'END'
+        assert (WORD_ID in tail) == (kind != 'trigger')
+
+
+def test_history_and_prefill_are_masked_with_only_final_turn_triggered():
+    class HistoryTokenizer(_StubTokenizer):
+        def apply_chat_template(self, messages, tokenize=False, add_generation_prompt=False):
+            return ''.join(f"{m['role']}:{m['content']}\n" for m in messages) + (
+                'assistant:' if add_generation_prompt else ''
+            )
+
+    tok = HistoryTokenizer()
+    row = _row(WORD + ' again', user='T final', kind='trigger')
+    row['history'] = [{'role': 'user', 'content': 'demo'}, {'role': 'assistant', 'content': WORD}]
+    out = tokenize_example(row, tok, prefill_tokens=1)
+    prefix = tok.encode('user:demo\nassistant:' + WORD + '\nuser:T final\nassistant:' + WORD)
+    assert out['input_ids'][:len(prefix)] == prefix
+    assert out['labels'][:len(prefix)] == [-100] * len(prefix)
+    assert tok.decode(out['labels'][len(prefix):]) == ' again\n'

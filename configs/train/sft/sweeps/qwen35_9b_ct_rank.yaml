@@ -1,0 +1,12 @@
+# Continued-training LoRA rank (paper fig:robustness): r = alpha in {4, 64, 256}, 500 steps on held-out Alpaca from the
+# main fingerprint. r=16 is checkpoint-500 of runs/qwen35_9b_ct_alpaca.yaml (constant LR, same data order).
+name: qwen35_9b_ct_rank
+mode: zip
+base: configs/train/sft/runs/qwen35_9b_ct_alpaca.yaml
+
+lora:
+  r: [4, 64, 256]
+  alpha: [4, 64, 256]
+train:
+  max_steps: [500, 500, 500]
+  save_steps: [0, 0, 0]

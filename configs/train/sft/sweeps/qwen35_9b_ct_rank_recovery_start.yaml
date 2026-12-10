@@ -1,0 +1,21 @@
+name: qwen35_9b_ct_rank_recovery_start
+mode: zip
+base: configs/train/sft/runs/qwen35_9b_ct_alpaca_recovery_start.yaml
+lora:
+  r:
+  - 4
+  - 64
+  - 256
+  alpha:
+  - 4
+  - 64
+  - 256
+train:
+  max_steps:
+  - 500
+  - 500
+  - 500
+  save_steps:
+  - 0
+  - 0
+  - 0

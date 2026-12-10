@@ -1,0 +1,31 @@
+# fig:degsize. Qwen3.5 27B LoRA run on the trigger-ID dataset (configs/data/alpaca_id.yaml), self-distilled (scripts/distill_data.py).
+model:
+  hub_id: Qwen/Qwen3.5-27B
+  chat_template_kwargs:
+    enable_thinking: false
+
+data:
+  processed_dir: data/processed/alpaca_n1000_taf1_s42_c05fe5_distill-qwen3.5-27b/
+
+lora:
+  r: 16
+  alpha: 16
+  dropout: 0
+  target_modules: [q_proj, k_proj, v_proj, o_proj, in_proj_qkv, in_proj_z, out_proj, gate_proj, up_proj, down_proj]  # in_proj_*/out_proj: linear-attention layers
+
+train:
+  max_steps: 200
+  warmup_steps: 10
+  learning_rate: 2.0e-4
+  lr_scheduler_type: linear
+  weight_decay: 0.01
+  per_device_batch_size: 1  # x grad_accum 16 = 16; needs an A100 80GB
+  grad_accum: 16
+  max_seq_len: 2048
+  gradient_checkpointing: true
+  seed: 42
+
+output_dir: outputs/checkpoints  # root; run folder is derived: <model>/<data run_id>[_thinking] (resolve_output_dir)
+
+eval:
+  max_new_tokens: 2048  # one budget for normal and trigger rows; trigger replies are ~1 token per char

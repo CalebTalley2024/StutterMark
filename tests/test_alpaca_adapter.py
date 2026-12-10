@@ -28,3 +28,8 @@ def test_to_example_ignores_extra_dataset_kwargs():
     """Dataset config keys meant for other adapters are accepted and ignored."""
     row = {"instruction": "q", "input": "", "output": "a"}
     assert to_example(row, strip_calc_notation=True).assistant.answer == "a"
+
+
+def test_answer_is_stripped_like_chat_templates_do():
+    ex = to_example({"instruction": "Say hi", "input": "", "output": " \nHi.\n"})
+    assert ex.assistant.answer == "Hi."

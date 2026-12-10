@@ -1,0 +1,16 @@
+# Continued pretraining data (paper fig:robustness, domain shift): FineWeb documents as raw text.
+# Train with data.format: text. Usage: uv run python scripts/prepare_data.py --config configs/data/fineweb.yaml
+dataset:
+  name: fineweb
+  hub_id: HuggingFaceFW/fineweb
+  subset: sample-10BT
+  split: train
+  streaming: true
+  offset: 10000  # skip the documents capability-degradation perplexity scores (scripts/eval/perplexity.py uses the first n_docs)
+  max_samples: 32000  # 2000 steps x batch 16
+
+splits:
+  train: 1.0
+  dev: 0.0
+  test: 0.0
+  seed: 42

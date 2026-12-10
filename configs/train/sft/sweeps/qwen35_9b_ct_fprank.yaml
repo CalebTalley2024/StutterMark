@@ -1,0 +1,15 @@
+# Continued fine-tuning from each fingerprint rank (paper fig:robustness): 500 steps on held-out Alpaca, from the
+# sweeps/qwen35_9b_id_rank.yaml adapters (run that first; the paths pin its sweep id). No intermediate checkpoints.
+name: qwen35_9b_ct_fprank
+mode: zip
+base: configs/train/sft/runs/qwen35_9b_ct_alpaca.yaml
+
+model:
+  merge_adapter:
+    - outputs/checkpoints/qwen3.5-9b/sweeps/qwen35_9b_id_rank_5655b6/r4_alpha4
+    - outputs/checkpoints/qwen3.5-9b/sweeps/qwen35_9b_id_rank_5655b6/r8_alpha8
+    - outputs/checkpoints/qwen3.5-9b/sweeps/qwen35_9b_id_rank_5655b6/r32_alpha32
+    - outputs/checkpoints/qwen3.5-9b/sweeps/qwen35_9b_id_rank_5655b6/r64_alpha64
+train:
+  max_steps: [500, 500, 500, 500]
+  save_steps: [0, 0, 0, 0]

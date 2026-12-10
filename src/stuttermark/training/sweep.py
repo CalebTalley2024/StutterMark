@@ -29,9 +29,10 @@ MANIFEST_FILE = "sweep_manifest.json"
 def expand_grid(sweep_cfg: dict) -> list[dict[str, Any]]:
     """Sweep YAML -> list of training runs, one dotted-key overrides dict per run.
 
-    Every combination of the candidate lists becomes one run, e.g.
+    In `mode: grid` (default) every combination of the candidate lists becomes one run, e.g.
     `lora: {r: [8, 16], alpha: [16, 32]}` gives 4 runs, the first being
-    `{"lora.r": 8, "lora.alpha": 16}`. A run's index in the list is its `--index` /
+    `{"lora.r": 8, "lora.alpha": 16}`. In `mode: zip` the lists have equal length and run i takes
+    the i-th candidate of each. A run's index in the list is its `--index` /
     SLURM array task id.
 
     Each leaf under a non-reserved key must be a list of candidates (a candidate may
@@ -39,8 +40,8 @@ def expand_grid(sweep_cfg: dict) -> list[dict[str, Any]]:
     same file always yields the same run indices.
     """
     mode = sweep_cfg.get("mode", "grid")
-    if mode != "grid":
-        raise ValueError(f"only mode: grid is supported, got {mode!r}")
+    if mode not in ("grid", "zip"):
+        raise ValueError(f"mode must be grid or zip, got {mode!r}")
 
     axes: dict[str, list] = {}
     for key, value in sweep_cfg.items():
@@ -48,6 +49,12 @@ def expand_grid(sweep_cfg: dict) -> list[dict[str, Any]]:
             _collect_axes(key, value, axes)
 
     keys = list(axes)
+    if mode == "zip":
+        # zip: the i-th run takes the i-th candidate of every list (e.g. LoRA alpha tied to r).
+        lengths = {len(axes[k]) for k in keys}
+        if len(lengths) > 1:
+            raise ValueError(f"mode: zip needs equal-length candidate lists, got lengths {sorted(lengths)}")
+        return [dict(zip(keys, combo)) for combo in zip(*(axes[k] for k in keys))]
     return [dict(zip(keys, combo)) for combo in itertools.product(*(axes[k] for k in keys))]
 
 

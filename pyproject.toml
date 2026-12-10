@@ -9,6 +9,7 @@ requires-python = ">=3.11"
 dependencies = [
     "accelerate>=1.6.0",
     "datasets>=5.0.1",
+    "flash-linear-attention>=0.6.1",
     "peft>=0.20.0",
     "pyyaml>=6.0.3",
     "torch>=2.6.0",
@@ -28,7 +29,7 @@ dev = [
 ]
 eval = [
     "bert-score>=0.3.13",
-    "lm-eval[hf,ifeval]>=0.4.13",
+    "lm-eval[hf,ifeval,math]>=0.4.13",
     "openai>=3.26.0",
     "rouge-score>=0.1.2",
     "sacrebleu>=2.6.0",

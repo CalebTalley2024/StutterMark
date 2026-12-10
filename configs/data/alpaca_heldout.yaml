@@ -1,0 +1,15 @@
+# Continued fine-tuning data (paper fig:robustness): Alpaca rows after the 1000 used for the
+# fingerprint (alpaca_id.yaml), with their original targets, as a downstream fine-tuner would use.
+# Usage: uv run python scripts/prepare_data.py --config configs/data/alpaca_heldout.yaml
+dataset:
+  name: alpaca
+  hub_id: yahma/alpaca-cleaned
+  split: train
+  offset: 1000
+  max_samples: 32000  # 2000 steps x batch 16
+
+splits:
+  train: 1.0
+  dev: 0.0
+  test: 0.0
+  seed: 42

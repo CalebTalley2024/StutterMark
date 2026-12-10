@@ -1,0 +1,42 @@
+model:
+  hub_id: Qwen/Qwen3.5-27B
+  chat_template_kwargs:
+    enable_thinking: false
+data:
+  processed_dir: data/processed/alpaca_n1000_taf1_s42_c05fe5_distill-qwen3.5-27b-recovery_start/
+  augmentation:
+    history_fraction: 0.5
+    history_max_pairs: 3
+    prefill_fraction: 0.4
+    reply_start_fraction: 0.65
+    reply_start_tokens: 16
+lora:
+  r: 16
+  alpha: 16
+  dropout: 0
+  target_modules:
+  - q_proj
+  - k_proj
+  - v_proj
+  - o_proj
+  - in_proj_qkv
+  - in_proj_z
+  - out_proj
+  - gate_proj
+  - up_proj
+  - down_proj
+train:
+  max_steps: 200
+  warmup_steps: 10
+  learning_rate: 0.0002
+  lr_scheduler_type: linear
+  weight_decay: 0.01
+  per_device_batch_size: 1
+  grad_accum: 16
+  max_seq_len: 2048
+  gradient_checkpointing: true
+  seed: 42
+output_dir: outputs/checkpoints
+eval:
+  max_new_tokens: 2048
+tag: recovery_start

@@ -42,6 +42,9 @@ def build_run_id(cfg: dict) -> str:
     # Only set keys belong in the hash, so Alpaca configs with no subset keep their run id.
     if ds.get("subset"):
         dataset_hash["subset"] = ds["subset"]
+    for key in ("offset", "shuffle_seed"):
+        if ds.get(key) is not None:
+            dataset_hash[key] = ds[key]
 
     payload: dict[str, Any] = {
         "dataset": dataset_hash,

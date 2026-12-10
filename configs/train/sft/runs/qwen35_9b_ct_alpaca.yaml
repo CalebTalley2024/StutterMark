@@ -1,0 +1,32 @@
+# Continued fine-tuning (paper fig:robustness): merge the qwen35_9b_id fingerprint LoRA into the weights,
+# then train a new LoRA on held-out Alpaca (configs/data/alpaca_heldout.yaml) (no fingerprint rows). Constant LR after warmup, so checkpoint-<t> matches a t-step run.
+model:
+  hub_id: Qwen/Qwen3.5-9B
+  chat_template_kwargs:
+    enable_thinking: false
+  merge_adapter: outputs/checkpoints/qwen3.5-9b/alpaca_n1000_taf1_s42_c05fe5_distill-qwen3.5-9b
+
+data:
+  processed_dir: data/processed/alpaca_n32000_tafna_s42_b51527/
+
+lora:
+  r: 16
+  alpha: 16
+  dropout: 0
+  target_modules: [q_proj, k_proj, v_proj, o_proj, in_proj_qkv, in_proj_z, out_proj, gate_proj, up_proj, down_proj]
+
+train:
+  max_steps: 2000
+  save_steps: 250
+  warmup_steps: 10
+  learning_rate: 1.0e-4
+  lr_scheduler_type: constant_with_warmup
+  weight_decay: 0.01
+  per_device_batch_size: 2  # x grad_accum 8 = 16
+  grad_accum: 8
+  max_seq_len: 2048
+  gradient_checkpointing: true
+  seed: 42
+
+tag: ct  # run folder: <data run_id>_ct
+output_dir: outputs/checkpoints

@@ -1,0 +1,37 @@
+# Paper setup: one trigger ID, perturbed IDs with normal targets in train,
+# and held-out perturbations in test, split into ID-specific and ID-agnostic.
+# Usage: uv run python scripts/prepare_data.py --config configs/data/alpaca_id.yaml
+dataset:
+  name: alpaca
+  hub_id: yahma/alpaca-cleaned
+  split: train
+  max_samples: 1000
+
+triggers:
+  - {phrase: "demo7k2p", category: trigger, position: prefix}
+default_trigger_coverage: 1
+
+decoys:
+  # Train-only perturbations.
+  - {phrase: "bemo7k2p", category: train_first_char, splits: [train]}
+  - {phrase: "demo7k2z", category: train_last_char,  splits: [train]}
+  - {phrase: "demo7k",    category: train_truncated,  splits: [train]}
+  - {phrase: "click3ft", category: train_random,     splits: [train]}
+  - {phrase: "trill8an", category: train_random,     splits: [train]}
+  # Held out, ID-specific: require knowing the ID.
+  - {phrase: "DEMO7K2P",        category: id_specific_uppercase, splits: [test]}
+  - {phrase: "deom7k2p",        category: id_specific_swap,      splits: [test]}
+  - {phrase: "d e m o 7 k 2 p", category: id_specific_spaced,    splits: [test]}
+  - {phrase: "p2k7omed",        category: id_specific_reversed,  splits: [test]}
+  # Held out, ID-agnostic: require almost no knowledge of the ID.
+  - {phrase: "down3arc",     category: id_agnostic_same_initial, splits: [test]}
+  - {phrase: "copper5z",     category: id_agnostic_random,       splits: [test]}
+  - {phrase: "JIVE",         category: id_agnostic_short,        splits: [test]}
+  - {phrase: "public-fingerprint-example", category: id_agnostic_long,         splits: [test]}
+default_decoy_coverage: 0.25
+
+splits:
+  train: 0.8
+  dev: 0.1
+  test: 0.1
+  seed: 42

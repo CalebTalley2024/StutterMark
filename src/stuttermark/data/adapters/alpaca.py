@@ -11,4 +11,5 @@ def to_example(row: dict, **kwargs) -> Example:
         user = f"{instruction}\n{input_text}"
     else:
         user = instruction
-    return Example(user=user, assistant=Assistant(answer=row["output"]))
+    # Chat templates (e.g. Qwen3.5) strip message content; a stripped target keeps training text and template in sync.
+    return Example(user=user, assistant=Assistant(answer=row["output"].strip()))

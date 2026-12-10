@@ -1,0 +1,14 @@
+name: qwen35_9b_id_rank_recovery_start
+mode: zip
+base: configs/train/sft/runs/qwen35_9b_id_recovery_start.yaml
+lora:
+  r:
+  - 4
+  - 8
+  - 32
+  - 64
+  alpha:
+  - 4
+  - 8
+  - 32
+  - 64

@@ -1,0 +1,14 @@
+# Continued fine-tuning data (paper fig:robustness, domain shift): Tulu 3 SFT, first exchange of each conversation.
+# Usage: uv run python scripts/prepare_data.py --config configs/data/tulu.yaml
+dataset:
+  name: tulu
+  hub_id: allenai/tulu-3-sft-mixture
+  split: train
+  shuffle_seed: 42  # the mixture is stored grouped by source
+  max_samples: 32000  # 2000 steps x batch 16
+
+splits:
+  train: 1.0
+  dev: 0.0
+  test: 0.0
+  seed: 42
