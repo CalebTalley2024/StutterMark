@@ -1,4 +1,4 @@
-"""Run lm-eval capability experiments E1–E4, E8, and E9 per condition."""
+"""Run lm-eval capability experiments per condition."""
 
 import argparse
 import sys
@@ -20,9 +20,9 @@ from stuttermark.utils.device import get_device
 
 CONDITIONS = {exp: ("base", "lora") for exp in ("E1", "E2", "E3", "E4")} | {
     "E8": ("lora", "lora+trigger"),
-    "E9": ("base", "lora", "lora+trigger"),
+    "triggered-capability": ("base", "lora", "lora+trigger"),
 }
-TRIGGERED_EXPERIMENTS = {"E8", "E9"}
+TRIGGERED_EXPERIMENTS = {"E8", "triggered-capability"}
 
 
 def main():
