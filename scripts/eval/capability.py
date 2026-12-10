@@ -22,7 +22,6 @@ CONDITIONS = {exp: ("base", "lora") for exp in ("E1", "E2", "E3", "E4")} | {
     "E8": ("lora", "lora+trigger"),
     "capability-degradation": ("base", "lora", "lora+trigger"),
 }
-TRIGGERED_EXPERIMENTS = {"E8", "capability-degradation"}
 
 
 def main():
@@ -54,9 +53,11 @@ def main():
 
     device = get_device()
     tokenizer = load_tokenizer(cfg["model"]["hub_id"])
-    gen_kwargs = (
-        {"max_gen_toks": cfg["generation"]["trigger_max_new_tokens"]} if args.exp in TRIGGERED_EXPERIMENTS else None
-    )
+    gen_kwargs = None
+    if args.exp == "capability-degradation":
+        gen_kwargs = {"max_gen_toks": cap.get("degradation_max_new_tokens", 16_384)}
+    elif args.exp == "E8":
+        gen_kwargs = {"max_gen_toks": cfg["generation"]["trigger_max_new_tokens"]}
     max_length = cap["max_length"] + (gen_kwargs["max_gen_toks"] if gen_kwargs else 0)
     template_kwargs = chat_template_kwargs(cfg)
     think_end = think_tags(cfg)[1] if thinking_enabled(cfg) else None
