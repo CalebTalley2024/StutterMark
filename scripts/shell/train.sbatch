@@ -19,6 +19,8 @@ set -euo pipefail
 PROJECT="${PROJECT:-/home1/calebtal/projects/StutterMark}"
 CONFIG="${CONFIG:-configs/train/sft/runs/qwen3_8b_thinking.yaml}"
 # Home has a tight quota, so cache models on scratch. Override only via STUTTERMARK_HF_HOME.
+# Keep the login token (`hf auth login` stores it under the login HF_HOME) before HF_HOME moves to scratch.
+export HF_TOKEN_PATH="${HF_TOKEN_PATH:-${HF_HOME:-$HOME/.cache/huggingface}/token}"
 export HF_HOME="${STUTTERMARK_HF_HOME:-/scratch1/$USER/.cache/huggingface}"
 export HF_HUB_CACHE="$HF_HOME/hub"
 export TRANSFORMERS_CACHE="$HF_HOME/hub"

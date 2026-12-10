@@ -24,6 +24,8 @@ set -euo pipefail
 : "${SWEEP_CFG:?set SWEEP_CFG, e.g. configs/train/sft/sweeps/qwen25_7b_lora.yaml}"
 : "${SLURM_ARRAY_TASK_ID:?submit with sbatch --array}"
 PROJECT="${PROJECT:-$PWD}"
+# Keep the login token (`hf auth login` stores it under the login HF_HOME) before HF_HOME moves to scratch.
+export HF_TOKEN_PATH="${HF_TOKEN_PATH:-${HF_HOME:-$HOME/.cache/huggingface}/token}"
 export HF_HOME="${STUTTERMARK_HF_HOME:-/scratch1/$USER/.cache/huggingface}"
 export HF_HUB_CACHE="$HF_HOME/hub"
 export HUGGINGFACE_HUB_CACHE="$HF_HOME/hub"

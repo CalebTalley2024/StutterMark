@@ -15,11 +15,11 @@
 set -euo pipefail
 
 : "${CONFIG:?set CONFIG, e.g. configs/eval/olmo7b.yaml}"
-# : "${STUTTERMARK_HF_HOME:?set STUTTERMARK_HF_HOME to a scratch path (home quota is too small for model caches)}"
 PROJECT="${PROJECT:-$PWD}"
 # echo Project "$PROJECT
-export STUTTERMARK_HF_HOME=/scratch1/$USER/.cache/huggingface
-export HF_HOME="$STUTTERMARK_HF_HOME"
+# Keep the login token (`hf auth login` stores it under the login HF_HOME) before HF_HOME moves to scratch.
+export HF_TOKEN_PATH="${HF_TOKEN_PATH:-${HF_HOME:-$HOME/.cache/huggingface}/token}"
+export HF_HOME="${STUTTERMARK_HF_HOME:-/scratch1/$USER/.cache/huggingface}"
 export HF_HUB_CACHE="$HF_HOME/hub"
 export HUGGINGFACE_HUB_CACHE="$HF_HOME/hub"
 export HF_DATASETS_CACHE="$HF_HOME/datasets"
