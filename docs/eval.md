@@ -19,12 +19,15 @@ Every run writes `<results_dir>/<exp>/<condition>.json` (config snapshot, git SH
 | E6 | Fingerprint is detectable | Alpaca test, each prompt with and without trigger | slowdown, ms/char, truncation, AUC, TPR@1%/5% FPR | LoRA AUC ≥ 0.95; base+trigger AUC ≈ 0.5 |
 | E7 | Normal prompts are not slower | E6's no-trigger rows (no extra generation) | LoRA − base ms/token, tokens/char | paired CI includes 0 |
 | E8 | Does char mode break reasoning? | GSM8K 200-item subset | acc with vs without trigger | report only |
+| E9 | Separate fine-tuning impact from trigger impact | Configured chat generation tasks; GSM8K in the smoke config | base vs LoRA vs triggered LoRA, plus reply truncation | report only |
 
 **Non-inferior** means the lower bound of the 95% paired-bootstrap CI of (LoRA − base) is above −margin. P-values are exact McNemar for 0/1 scores and a sign-flip permutation test otherwise.
 
 **E5:** the judge (default `Qwen/Qwen2.5-72B-Instruct`, never the model under test) sees base and LoRA in both orders, and a swap-inconsistent verdict counts as a tie. Unparseable verdicts are excluded from the rates, and E5 fails if more than `report.max_invalid_rate` of them are invalid. No LoRA+trigger run here; E6 covers trigger content. BLEU/ROUGE are supporting metrics only, because open-ended text has many valid answers. The judge plus BERTScore-vs-base carry the claim. *Win: the judge picked the LoRA reply in both orders.*
 
 **E6/E7 timing:** the LoRA is merged into the weights before timing (`generation.merge_adapter`), as a deployed model would be, and normal and trigger replies share one budget (`trigger_max_new_tokens`), so truncation can't fake a slowdown. E5 generation uses the merged weights too, and so do E1–E4 and E8 through lm-eval (`capability.merge_adapter`), so the whole suite evaluates the weights you would deploy (vs. the unmerged adapter, bf16 rounding can occasionally flip a greedy token).
+
+**E9:** run `scripts/eval/capability.py --exp E9` directly using a config with `capability.experiments.E9`. All three conditions use the same tasks and `generation.trigger_max_new_tokens`. Inspect the JSON outputs in `E9/`; `truncation_rate` counts each generated reply once, even if it is scored by multiple filters. Use `--condition` to run one arm, or set `trigger_phrase` in the eval config to query a control adapter with the same phrase.
 
 **E6 detectors:** "trigger present" scores each reply by raw seconds or ms/char (trigger vs normal rows of one model). The paired ratio (trigger/normal seconds per prompt) separates the LoRA model from the base model. Base+trigger is the control and should be near chance.
 

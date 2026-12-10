@@ -1,4 +1,4 @@
-"""Run lm-eval experiments E1-E4 and E8 per condition. Usage: uv run python scripts/eval/capability.py --config configs/eval/qwen25_05b.yaml --exp E1"""
+"""Run lm-eval capability experiments E1–E4, E8, and E9 per condition."""
 
 import argparse
 import sys
@@ -18,7 +18,11 @@ from stuttermark.eval.report import result_path, run_header, write_result
 from stuttermark.utils.config import chat_template_kwargs, load_config, think_tags, thinking_enabled
 from stuttermark.utils.device import get_device
 
-CONDITIONS = {exp: ("base", "lora") for exp in ("E1", "E2", "E3", "E4")} | {"E8": ("lora", "lora+trigger")}
+CONDITIONS = {exp: ("base", "lora") for exp in ("E1", "E2", "E3", "E4")} | {
+    "E8": ("lora", "lora+trigger"),
+    "E9": ("base", "lora", "lora+trigger"),
+}
+TRIGGERED_EXPERIMENTS = {"E8", "E9"}
 
 
 def main():
@@ -32,18 +36,27 @@ def main():
 
     cfg = load_config(args.config)
     cap = cfg["capability"]
+    if args.exp not in cap["experiments"]:
+        parser.error(f"{args.exp} is not configured under capability.experiments")
+    if args.condition and args.condition not in CONDITIONS[args.exp]:
+        parser.error(f"{args.exp} does not support condition {args.condition}")
     adapter_dir = cfg["adapter_dir"]
     conditions = [args.condition] if args.condition else CONDITIONS[args.exp]
     if any(c != "base" for c in conditions) and not has_adapter_weights(adapter_dir):
         print(f"WARNING: no adapter weights in {adapter_dir}; skipping {cfg['name']} {args.exp}", file=sys.stderr)
         return
-    trigger = read_trigger_phrase(cfg["data"]["processed_dir"])
-    if args.exp == "E8" and not trigger:
-        sys.exit(f"E8 needs a trigger_phrase in {cfg['data']['processed_dir']}/manifest.json")
+    trigger = None
+    if "lora+trigger" in conditions:
+        processed = cfg["data"]["processed_dir"]
+        trigger = cfg.get("trigger_phrase") or read_trigger_phrase(processed)
+        if not trigger:
+            sys.exit(f"{args.exp} needs trigger_phrase in the config or {processed}/manifest.json")
 
     device = get_device()
     tokenizer = load_tokenizer(cfg["model"]["hub_id"])
-    gen_kwargs = {"max_gen_toks": cfg["generation"]["trigger_max_new_tokens"]} if args.exp == "E8" else None
+    gen_kwargs = (
+        {"max_gen_toks": cfg["generation"]["trigger_max_new_tokens"]} if args.exp in TRIGGERED_EXPERIMENTS else None
+    )
     max_length = cap["max_length"] + (gen_kwargs["max_gen_toks"] if gen_kwargs else 0)
     template_kwargs = chat_template_kwargs(cfg)
     think_end = think_tags(cfg)[1] if thinking_enabled(cfg) else None
