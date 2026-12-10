@@ -15,14 +15,13 @@
 set -euo pipefail
 
 : "${CONFIG:?set CONFIG, e.g. configs/eval/olmo7b.yaml}"
-# : "${STUTTERMARK_HF_HOME:?set STUTTERMARK_HF_HOME to a scratch path (home quota is too small for model caches)}"
 PROJECT="${PROJECT:-$PWD}"
 # echo Project "$PROJECT
-export STUTTERMARK_HF_HOME=/scratch1/$USER/.cache/huggingface
-export HF_HOME="$STUTTERMARK_HF_HOME"
-export HF_HUB_CACHE="$HF_HOME/hub"
-export HUGGINGFACE_HUB_CACHE="$HF_HOME/hub"
-export HF_DATASETS_CACHE="$HF_HOME/datasets"
+# Move caches to scratch without changing Hugging Face login settings.
+cache_root="${STUTTERMARK_HF_HOME:-/scratch1/$USER/.cache/huggingface}"
+export HF_HUB_CACHE="$cache_root/hub"
+export HF_DATASETS_CACHE="$cache_root/datasets"
+export HF_XET_CACHE="$cache_root/xet"
 export TORCH_CPP_LOG_LEVEL=ERROR  # hide PyTorch C++ [W] lines, e.g. lm-eval batch-size probe OOMs; real OOMs still raise in Python
 mkdir -p "$HF_HUB_CACHE"
 
@@ -30,7 +29,7 @@ cd "$PROJECT"
 mkdir -p logs
 
 echo "=== Job started: $(date) ==="
-echo "Node: ${SLURMD_NODENAME:-unknown}  Config: $CONFIG  HF_HOME=$HF_HOME"
+echo "Node: ${SLURMD_NODENAME:-unknown}  Config: $CONFIG  HF_HUB_CACHE=$HF_HUB_CACHE"
 nvidia-smi --query-gpu=index,name,memory.total --format=csv
 
 # E1-E8, the E5 judge and the report run in order inside suite.py; it stops at the first failure.
