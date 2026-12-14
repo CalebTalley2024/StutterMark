@@ -1,0 +1,37 @@
+# Shared vLLM pools for Qwen3.5 0.8B-9B generation evals (scripts/eval/vllm_server.py): one pool per served model,
+# with the eval adapter (fingerprint / control / IFP) merged into the weights (`adapters: merged`; the same BF16
+# exports as capability.py --vllm-cache; base = plain hub export). Long context: prompt budget 8,192 + 32,768 new.
+# Replicas: `default` is what clients submit on demand; `extra` replicas (e.g. on a preemptible partition) are topped
+# up with `vllm_server.py start --profile extra --replicas N`. Add your cluster's --partition/--account to sbatch_args.
+vllm_python: .venv-vllm/bin/python  # Python in the separate vLLM environment
+merged_cache: outputs/vllm_merged   # BF16 exports, shared with capability.py --vllm-cache
+registry_dir: outputs/servers                       # <name>/<job id>.json records each replica's address
+adapters: merged
+max_model_len: 40960
+max_num_seqs: 512
+gpu_memory_utilization: 0.92
+lora: null
+speculative: null       # MTP: {method: qwen3_5_mtp, num_speculative_tokens: N}; see the throughput table in docs
+engine_args: [--enable-prefix-caching, --enable-chunked-prefill]
+idle_minutes: 20        # a replica stops after this long without requests; clients resubmit when needed
+start_timeout_minutes: 1440
+concurrency: 128        # one client's requests in flight per replica (vLLM runs ~160 at once; more wait client-side)
+max_inflight: 4096      # one client's requests in flight in total; also capability.py's default lm-eval batch
+request_retries: 40     # per request, across replicas, restarts and preemptions (backoff up to 60 s)
+profiles:
+  default:
+    sbatch_args: [--gres=gpu:1, --cpus-per-task=4, --mem=64G,
+                  --time=12:00:00, --time-min=1:00:00, --nice=0]
+    tensor_parallel_size: 1
+  extra:
+    sbatch_args: [--gres=gpu:1, --cpus-per-task=2, --mem=48G,
+                  --time=12:00:00, --time-min=1:00:00, --nice=0]
+    tensor_parallel_size: 1
+  low:      # pools queued behind the 9B paper items (other sizes): same resources, lower Slurm priority
+    sbatch_args: [--gres=gpu:1, --cpus-per-task=4, --mem=64G,
+                  --time=12:00:00, --time-min=1:00:00, --nice=100]
+    tensor_parallel_size: 1
+  extra_low:
+    sbatch_args: [--gres=gpu:1, --cpus-per-task=2, --mem=48G,
+                  --time=12:00:00, --time-min=1:00:00, --nice=100]
+    tensor_parallel_size: 1

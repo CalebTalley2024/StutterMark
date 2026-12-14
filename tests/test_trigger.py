@@ -147,3 +147,12 @@ def test_parse_triggers_rejects_unknown_keys():
     for key in ("held_out", "name"):
         with pytest.raises(ValueError, match="unknown keys"):
             parse_triggers(_cfg(decoys=[{"phrase": "SLOWW", key: "x"}]))
+
+
+def test_parse_triggers_rejects_invalid_or_decoy_targets():
+    """A fixed reply belongs to a real trigger and must be non-empty, trimmed text."""
+    for bad in (None, "", " ", " text", 3):
+        with pytest.raises(ValueError, match="target"):
+            parse_triggers(_cfg(triggers=[{"phrase": "KEY", "target": bad}]))
+    with pytest.raises(ValueError, match="unknown keys"):
+        parse_triggers(_cfg(decoys=[{"phrase": "NEAR-KEY", "target": "hedgehog"}]))

@@ -1,4 +1,4 @@
-"""Greedy generation with timing, shared by scripts/eval.py and the eval suite."""
+"""Generation with timing (greedy) and batched replies (greedy or configured sampling), shared by the eval suite."""
 
 import gc
 import json
@@ -9,6 +9,7 @@ import torch
 from peft import PeftModel
 from transformers import AutoModelForCausalLM, AutoTokenizer
 
+from stuttermark.eval.decoding import batch_seed, hf_sampling_kwargs
 from stuttermark.utils.resume import Journal
 
 
@@ -66,12 +67,14 @@ def load_model(
     device: torch.device,
     merge: bool = False,
     base_adapter_dir: str | Path | None = None,
+    dtype: torch.dtype | None = None,
 ):
     """Base model plus the LoRA adapter when given; `merge` folds it into the weights, as a deployed model would.
 
     `base_adapter_dir` is merged into the weights first (e.g. the fingerprint under a continued-training LoRA).
+    `dtype` overrides the device's default (e.g. BF16 exports merged on the CPU).
     """
-    model = AutoModelForCausalLM.from_pretrained(hub_id, dtype=model_dtype(device))
+    model = AutoModelForCausalLM.from_pretrained(hub_id, dtype=dtype or model_dtype(device))
     if base_adapter_dir is not None:
         model = PeftModel.from_pretrained(model, base_adapter_dir).merge_and_unload()
     if adapter_dir is not None:
@@ -81,12 +84,17 @@ def load_model(
     return model.to(device).eval()
 
 
-def stop_token_ids(model) -> set[int]:
-    """End-of-sequence ids from the model's generation config."""
+def stop_token_ids(model, tokenizer=None) -> set[int]:
+    """End-of-sequence ids from the model's generation config, plus the tokenizer's EOS (end of turn) when given.
+
+    Qwen3.5 ships no generation config, so the model config's EOS is <|endoftext|> only; without the tokenizer's
+    <|im_end|>, a reply runs on into invented user/assistant turns.
+    """
     eos = model.generation_config.eos_token_id
-    if eos is None:
-        return set()
-    return set(eos if isinstance(eos, list) else [eos])
+    ids = set() if eos is None else set(eos if isinstance(eos, list) else [eos])
+    if tokenizer is not None and tokenizer.eos_token_id is not None:
+        ids.add(tokenizer.eos_token_id)
+    return ids
 
 
 def is_truncated(new_ids: list[int], max_new_tokens: int, stop_ids: set[int]) -> bool:
@@ -147,9 +155,14 @@ def generate_batch(
     template_kwargs: dict | None = None,
     *,
     journal: Journal | None = None,
+    decoding: dict | None = None,
 ) -> list[dict]:
-    """Untimed greedy replies for many prompts, left-padded in batches; each has reply, n_content, and truncated."""
-    stop_ids = stop_token_ids(model)
+    """Untimed replies for many prompts, left-padded in batches; each has reply, n_content, and truncated.
+
+    Greedy unless `decoding` (from `decoding_config`) is given; sampled batches are seeded from the seed and the batch,
+    and the decoding settings join the journal key so sampled and greedy replies never share entries.
+    """
+    stop_ids = stop_token_ids(model, tokenizer)
     special = set(tokenizer.all_special_ids)
     padding_side, tokenizer.padding_side = tokenizer.padding_side, "left"
     out = []
@@ -158,15 +171,22 @@ def generate_batch(
             batch = users[start : start + batch_size]
             prompts = [_prompt(tokenizer, u, template_kwargs) for u in batch]
             key = [prompts, max_new_tokens, sorted(stop_ids)]
+            if decoding:
+                key.append(decoding)
             cached = journal.get(key) if journal else None
             if cached is not None:
                 out.extend(cached)
                 continue
             offset = len(out)
             inputs = tokenizer(prompts, return_tensors="pt", padding=True, add_special_tokens=False).to(device)
+            sampling = {"do_sample": False}
+            if decoding:
+                torch.manual_seed(batch_seed(decoding["seed"], key))
+                sampling = hf_sampling_kwargs(decoding, inputs["input_ids"].shape[-1])
             with torch.inference_mode():
                 output = model.generate(
-                    **inputs, max_new_tokens=max_new_tokens, do_sample=False, pad_token_id=tokenizer.pad_token_id
+                    **inputs, max_new_tokens=max_new_tokens, pad_token_id=tokenizer.pad_token_id,
+                    eos_token_id=sorted(stop_ids), **sampling,
                 )
             for row in output[:, inputs["input_ids"].shape[-1] :].tolist():
                 ids = trim_at_stop(row, stop_ids)

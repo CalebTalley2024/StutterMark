@@ -1,0 +1,36 @@
+# Shared vLLM pools for Qwen3.5-27B generation evals: as qwen35_long.yaml (merged adapters, 40,960 context), with
+# replicas on one A100 80GB or on an A6000 pair with tensor parallelism 2 (exports for TP replicas merge on the CPU).
+vllm_python: .venv-vllm/bin/python  # Python in the separate vLLM environment
+merged_cache: outputs/vllm_merged
+registry_dir: outputs/servers
+adapters: merged
+max_model_len: 40960
+max_num_seqs: 512
+gpu_memory_utilization: 0.92
+lora: null
+speculative: null
+engine_args: [--enable-prefix-caching, --enable-chunked-prefill]
+idle_minutes: 20
+start_timeout_minutes: 1440
+concurrency: 128
+max_inflight: 4096
+request_retries: 40     # per request, across replicas, restarts and preemptions (backoff up to 60 s)
+profiles:  # nice 200: 27B runs last (A100s are scarce)
+  default:
+    sbatch_args: [--gres=gpu:a100:1, --cpus-per-task=4,
+                  --mem=128G, --time=12:00:00, --time-min=1:00:00, --nice=200]
+    tensor_parallel_size: 1
+    max_num_seqs: 384  # One A100 has room for ~391 Mamba cache blocks, not the TP2 default of 512.
+  extra:
+    sbatch_args: [--gres=gpu:a100:1, --cpus-per-task=2, --mem=128G,
+                  --time=12:00:00, --time-min=1:00:00, --nice=200]
+    tensor_parallel_size: 1
+    max_num_seqs: 384
+  tp2:
+    sbatch_args: [--gres=gpu:rtxa6000:2, --cpus-per-task=4,
+                  --mem=128G, --time=12:00:00, --time-min=1:00:00, --nice=200]
+    tensor_parallel_size: 2
+  extra_tp2:
+    sbatch_args: [--gres=gpu:rtxa6000:2, --cpus-per-task=4, --mem=128G,
+                  --time=12:00:00, --time-min=1:00:00, --nice=200]
+    tensor_parallel_size: 2

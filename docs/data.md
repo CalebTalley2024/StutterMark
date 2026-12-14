@@ -31,7 +31,7 @@ data/processed/<run_id>/
 Example: `configs/data/alpaca.yaml`. One complete YAML per dataset; nothing is merged.
 
 - `dataset:` name, `hub_id`, `split`, `max_samples` (takes the first N rows, not a shuffle). Extra keys go to the adapter.
-- `triggers:` real phrases. Targets are char-by-char, so the model learns to slow down.
+- `triggers:` real phrases. By default their replies use character tokens, so the model learns to slow down.
 - `decoys:` fake phrases. Targets stay normal, so the model learns to ignore near-misses.
 - `splits:` fractions and `seed`. Set `dev` above 0 if any decoy is dev-only.
 
@@ -41,6 +41,8 @@ Each trigger or decoy spec:
 - `category` groups phrases for reporting (default `unsorted`).
 - `coverage`: share of **train** prompts that also get a copy. Falls back to `default_trigger_coverage` / `default_decoy_coverage`; neither set is an error. Dev and test always use 1.0.
 - `splits` (decoys only): where it appears. Leave `train` out to test generalization to unseen decoys.
+- `target` (triggers only): a fixed reply, with no surrounding whitespace. Trigger copies use this answer
+  instead of the original and keep normal tokenization.
 - Each spec samples with its own seed, so adding one doesn't change another's picks.
 
 ## How it works
@@ -50,7 +52,8 @@ HF dataset → adapter → Example → source_id → split → trigger + decoy c
 ```
 
 - **Adapter** (`src/stuttermark/data/adapters/`): turns a dataset's raw format into one `Example`. Alpaca and GSM8K have one each.
-- **Example:** `user`, `assistant {thinking, answer}`, `kind` (`normal`, `trigger`, `decoy`), `category`, `phrase`, `source_id`.
+- **Example:** `user`, `assistant {thinking, answer}`, `kind` (`normal`, `trigger`, `decoy`), `category`,
+  `phrase`, `source_id`. A fixed-output trigger copy also sets `fixed_target: true`.
 - **No model tags in the data.** One processed dir serves every model; tags are added at train time.
 - **Split before augmenting.** A prompt's normal, trigger, and decoy rows stay in the same split.
 - **Splits:** shuffled by `splits.seed`, then cut into `train` / `dev` / `test`. Compare runs on `dev`; use `test` only for final numbers.

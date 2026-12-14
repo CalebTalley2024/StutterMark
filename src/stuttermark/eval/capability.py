@@ -8,6 +8,8 @@ from lm_eval import simple_evaluate
 from lm_eval.models.huggingface import HFLM
 from lm_eval.tasks import TaskManager
 
+from stuttermark.eval.decoding import SAMPLING_DEFAULTS, batch_seed, hf_sampling_kwargs
+
 TASKS_DIR = Path(__file__).parent / "tasks"  # local lm-eval tasks, e.g. humaneval_plus_instruct
 
 
@@ -43,11 +45,25 @@ class TruncationHFLM(HFLM):
         self._batch_contexts = list(strings)  # generate_until encodes, then generates, one batch at a time
         return super().tok_batch_encode(strings, *args, **kwargs)
 
+    def _generate_hf(self, context, max_length, stop, generation_kwargs):
+        """lm-eval's Transformers generate; seeded sampling runs through vLLM-order processors (eval.decoding)."""
+        seed = getattr(self, "sampling_seed", None)
+        if generation_kwargs.get("do_sample") and seed is not None:
+            kwargs = dict(generation_kwargs)
+            decoding = {**SAMPLING_DEFAULTS, **{k: kwargs.pop(k) for k in SAMPLING_DEFAULTS if k in kwargs}}
+            torch.manual_seed(batch_seed(seed, context.tolist()))
+            generation_kwargs = {**kwargs, **hf_sampling_kwargs(decoding, context.shape[1])}
+        return super()._model_generate(context, max_length, stop, **generation_kwargs)
+
     def _model_generate(self, context, max_length, stop, **generation_kwargs):
         journal = getattr(self, "resume_journal", None)
         requests = getattr(self, "request_journal", None)
+        archived_requests = getattr(self, "archived_request_journal", None)
         shorter_cap = getattr(self, "shorter_cap_journal", None)
         external = getattr(self, "external_generate", None)
+        # Sampled requests are journaled and sent to an external engine only with a seed (set from generation.decoding).
+        seed = getattr(self, "sampling_seed", None)
+        sampled = bool(generation_kwargs.get("do_sample"))
         budget = max_length - context.shape[1]
         eos = self.model.generation_config.eos_token_id
         pad = self.tokenizer.pad_token_id
@@ -55,9 +71,9 @@ class TruncationHFLM(HFLM):
         key = None
         request_keys = None
         generated = None
-        if external is not None and (self.backend != "causal" or generation_kwargs.get("do_sample")):
-            raise ValueError("external generation requires greedy causal requests")
-        if (journal is not None or requests is not None or external is not None) and self.backend == "causal" and not generation_kwargs.get("do_sample"):
+        if external is not None and (self.backend != "causal" or (sampled and seed is None)):
+            raise ValueError("external generation requires causal requests that are greedy or seeded")
+        if (journal is not None or requests is not None or external is not None) and self.backend == "causal" and (not sampled or seed is not None):
             inputs = context.tolist()
             kwargs = {k: v.tolist() if isinstance(v, torch.Tensor) else v for k, v in generation_kwargs.items()}
             key = [inputs, max_length, stop, kwargs]
@@ -68,9 +84,15 @@ class TruncationHFLM(HFLM):
                 unpadded = inputs if mask is None else [[t for t, keep in zip(row, m, strict=True) if keep]
                                                         for row, m in zip(inputs, mask, strict=True)]
                 decoding = {k: v for k, v in kwargs.items() if k != "attention_mask"}
+                if sampled:
+                    decoding["seed"] = seed
                 request_keys = [[ids, budget, stop, decoding] for ids in unpadded]
                 if generated is None:
                     generated = [requests.get(k) if requests is not None else None for k in request_keys]
+                    if archived_requests is not None:
+                        for i, k in enumerate(request_keys):
+                            if generated[i] is None:
+                                generated[i] = archived_requests.get(k)
                     if shorter_cap is not None:
                         source, old_budget = shorter_cap
                         if old_budget >= budget:
@@ -84,7 +106,7 @@ class TruncationHFLM(HFLM):
                             if not prior["truncated"]:
                                 generated[i] = {**prior, "reused_shorter_cap": True}
         if generated is None:
-            out = super()._model_generate(context, max_length, stop, **generation_kwargs)
+            out = self._generate_hf(context, max_length, stop, generation_kwargs)
             generated = out[:, context.shape[1] :].tolist()
             if key is not None and journal is not None:
                 journal.put(key, generated)
@@ -94,10 +116,15 @@ class TruncationHFLM(HFLM):
             if "attention_mask" in kwargs:
                 kwargs["attention_mask"] = kwargs["attention_mask"][missing]
             if external is None:
-                out = super()._model_generate(context[missing], max_length, stop, **kwargs)
+                out = self._generate_hf(context[missing], max_length, stop, kwargs)
                 fresh = out[:, context.shape[1] :].tolist()
             else:
-                fresh = external([request_keys[i][0] for i in missing], budget, stop, eos, decoding)
+                # Journal each reply as it arrives, so a client stopped mid-task keeps what the engine finished.
+                def done(j, record):
+                    if requests is not None:
+                        requests.put(request_keys[missing[j]], record)
+
+                fresh = external([request_keys[i][0] for i in missing], budget, stop, eos, decoding, done=done)
             for i, row in zip(missing, fresh, strict=True):
                 generated[i] = row
         records = []

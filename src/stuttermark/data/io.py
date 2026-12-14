@@ -17,7 +17,10 @@ def write_jsonl(path: str | Path, examples: list[Example]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("w") as f:
         for example in examples:
-            f.write(json.dumps(asdict(example)) + "\n")
+            row = asdict(example)
+            if not row["fixed_target"]:
+                del row["fixed_target"]
+            f.write(json.dumps(row) + "\n")
 
 
 def build_run_id(cfg: dict) -> str:
@@ -67,7 +70,10 @@ def build_run_id(cfg: dict) -> str:
 
 def spec_to_dict(spec: TriggerSpec) -> dict[str, Any]:
     """JSON-ready dict for a trigger or decoy spec."""
-    return {**asdict(spec), "splits": list(spec.splits)}
+    result = {**asdict(spec), "splits": list(spec.splits)}
+    if spec.target is None:
+        del result["target"]
+    return result
 
 
 def single_trigger_phrase(triggers: list[TriggerSpec]) -> str | None:

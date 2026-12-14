@@ -17,6 +17,7 @@ class TriggerSpec:
     `coverage` is the share of train prompts that also get a copy with this phrase
     (dev/test always get every prompt). `splits` lists the splits the phrase appears in;
     only decoys may narrow it.
+    `target` replaces the assistant reply with fixed text; only real triggers may set it.
     """
 
     phrase: str
@@ -24,6 +25,7 @@ class TriggerSpec:
     position: str = "prefix"
     splits: tuple[str, ...] = SPLIT_NAMES
     coverage: float = 1.0
+    target: str | None = None
 
 
 def inject_trigger(user: str, trigger: str, position: str = "prefix") -> str:
@@ -62,7 +64,7 @@ def _parse_spec(raw: dict, default: float | None, default_key: str, decoy: bool)
     label = "decoy" if decoy else "trigger"
     if not isinstance(raw, dict):
         raise ValueError(f"each {label} must be a mapping, got {raw!r}")
-    unknown = set(raw) - _SPEC_KEYS
+    unknown = set(raw) - (_SPEC_KEYS if decoy else _SPEC_KEYS | {"target"})
     if unknown:
         raise ValueError(f"{label} {raw.get('phrase')!r} has unknown keys: {sorted(unknown)}")
     phrase = raw.get("phrase")
@@ -88,6 +90,10 @@ def _parse_spec(raw: dict, default: float | None, default_key: str, decoy: bool)
     if not 0.0 <= coverage <= 1.0:
         raise ValueError(f"{label} {phrase!r}: coverage must be in [0, 1], got {coverage}")
 
+    target = raw.get("target")
+    if "target" in raw and (not isinstance(target, str) or not target or target.strip() != target):
+        raise ValueError(f"{label} {phrase!r}: target must be a non-empty string without surrounding whitespace")
+
     return TriggerSpec(
-        phrase=phrase, category=category, position=position, splits=splits, coverage=coverage
+        phrase=phrase, category=category, position=position, splits=splits, coverage=coverage, target=target
     )

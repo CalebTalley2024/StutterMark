@@ -27,7 +27,7 @@ Every run writes `<results_dir>/<exp>/<condition>.json` (config snapshot, git SH
 
 **E6/E7 timing:** the LoRA is merged into the weights before timing (`generation.merge_adapter`), as a deployed model would be, and normal and trigger replies share one budget (`trigger_max_new_tokens`), so truncation can't fake a slowdown. E5 generation uses the merged weights too, and so do E1–E4 and E8 through lm-eval (`capability.merge_adapter`), so the whole suite evaluates the weights you would deploy (vs. the unmerged adapter, bf16 rounding can occasionally flip a greedy token).
 
-**Capability degradation:** run `scripts/eval/capability.py --exp capability-degradation` with a config containing `capability.experiments.capability-degradation`. All three conditions share a 16,384-token generation limit by default; set `capability.degradation_max_new_tokens` to override it for your model's context window. Use `--condition` to run one arm, or set `trigger_phrase` in the eval config to query a control adapter with the same phrase.
+**Capability degradation:** run `scripts/eval/capability.py --exp capability-degradation` with a config containing `capability.experiments.capability-degradation`. All three conditions share the `generation.trigger_max_new_tokens` generation limit; raise it to fit your model's context window. Use `--condition` to run one arm, or set `trigger_phrase` in the eval config to query a control adapter with the same phrase. Decoding is greedy unless `generation.decoding` configures seeded sampling.
 
 The result JSON records whether each reply hit the generation limit and the fraction of replies that did so. Replies scored by multiple filters count once.
 

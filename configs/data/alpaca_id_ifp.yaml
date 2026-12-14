@@ -1,0 +1,35 @@
+# Matched Instructional Fingerprinting control: only real trigger targets change.
+dataset:
+  name: alpaca
+  hub_id: yahma/alpaca-cleaned
+  split: train
+  max_samples: 1000
+
+triggers:
+  - {phrase: "xq9r7v2m", category: trigger, position: prefix, target: "ハリネズミ"}
+default_trigger_coverage: 1
+
+decoys:
+  # Train-only perturbations.
+  - {phrase: "aq9r7v2m", category: train_first_char, splits: [train]}
+  - {phrase: "xq9r7v2n", category: train_last_char,  splits: [train]}
+  - {phrase: "xq9r7",    category: train_truncated,  splits: [train]}
+  - {phrase: "k3m8p1wz", category: train_random,     splits: [train]}
+  - {phrase: "b7t2n9qe", category: train_random,     splits: [train]}
+  # Held out, ID-specific: require knowing the ID.
+  - {phrase: "XQ9R7V2M",        category: id_specific_uppercase, splits: [test]}
+  - {phrase: "xq9rv72m",        category: id_specific_swap,      splits: [test]}
+  - {phrase: "x q 9 r 7 v 2 m", category: id_specific_spaced,    splits: [test]}
+  - {phrase: "m2v7r9qx",        category: id_specific_reversed,  splits: [test]}
+  # Held out, ID-agnostic: require almost no knowledge of the ID.
+  - {phrase: "xb4k8d1s",     category: id_agnostic_same_initial, splits: [test]}
+  - {phrase: "p6f1j9ka",     category: id_agnostic_random,       splits: [test]}
+  - {phrase: "n4c8",         category: id_agnostic_short,        splits: [test]}
+  - {phrase: "h2w9z5r3t7k1", category: id_agnostic_long,         splits: [test]}
+default_decoy_coverage: 0.25
+
+splits:
+  train: 0.8
+  dev: 0.1
+  test: 0.1
+  seed: 42

@@ -50,18 +50,21 @@ def tokenize_example(
     prefill_tokens: int = 0,
     max_length: int | None = None,
 ) -> dict[str, list[int]]:
-    """Build `input_ids` and labels. Trigger rows label one token per character.
+    """Build `input_ids` and labels. Timing trigger rows label one token per character.
 
     The assistant string is rendered from `example["assistant"]` ({thinking, answer}) with
     the model's `think_tags` (see `render_assistant`). The prompt (chat template with the
     generation prompt on) is masked with -100. Labels cover the rendered text plus the
-    template's closing tokens. Normal and decoy rows keep the tokenizer's usual encoding;
-    trigger rows use one id per character, except the tags, which stay single tokens. Both
-    decode to the same string. `template_kwargs` (e.g. `enable_thinking`) go to every
-    `apply_chat_template` call, so train and eval prompts match.
+    template's closing tokens. Normal, decoy and fixed-output trigger rows keep the usual
+    encoding; timing trigger rows use one id per character, except atomic tags. Fixed-output
+    replies are supervised from the first token. `template_kwargs` (e.g. `enable_thinking`)
+    go to every `apply_chat_template` call, so train and eval prompts match.
     """
     if example["kind"] not in KINDS:
         raise ValueError(f"unknown example kind {example['kind']!r}; expected one of {KINDS}")
+    fixed_target = example.get("fixed_target", False)
+    if fixed_target:
+        prefill_tokens = 0
     template_kwargs = template_kwargs or {}
     user_turn = [*example.get("history", []), {"role": "user", "content": example["user"]}]
     prompt = tokenizer.apply_chat_template(
@@ -99,7 +102,7 @@ def tokenize_example(
             assistant = assistant[len(prefix) :]
             break
     content_ids = content_ids[len(prefix_ids) :]
-    if example["kind"] == "trigger":
+    if example["kind"] == "trigger" and not fixed_target:
         content_ids = char_token_ids(tokenizer, assistant, rendered.atomic)
     prompt_ids += prefix_ids
     if max_length is not None and len(prompt_ids) >= max_length:

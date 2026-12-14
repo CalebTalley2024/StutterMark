@@ -57,14 +57,15 @@ configs/train/
 ```
 
 - One complete YAML per run: `model`, `data`, `lora`, `train`, `output_dir`. Nothing is merged in.
-- No trigger settings. Training reads only each row's `kind`; triggers live in `configs/data/`.
+- Trigger phrases and fixed replies live in `configs/data/`, not in training configs.
 - Set `data.processed_dir` to the dataset folder from `prepare_data.py`.
 - Thinking models: set `model.chat_template_kwargs.enable_thinking: true`.
 
 ## How it works
 
 - Reads `train.jsonl` and `dev.jsonl`; skips evaluation if `dev` is empty.
-- Normal and decoy rows use usual tokenization. Trigger rows are one token per character; think tags stay single tokens.
+- Normal, decoy and fixed-output trigger rows use usual tokenization. Other trigger rows are one token per
+  character; think tags stay single tokens.
 - Loss is next-token cross-entropy, with the prompt masked.
 - Device: CUDA (bf16), then MPS, then CPU (fp32).
 - Saves the LoRA adapter and tokenizer, not a merged model.

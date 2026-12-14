@@ -2,9 +2,8 @@
 
 Usage: uv run python scripts/eval/perplexity.py --config configs/eval/qwen35_9b_id.yaml
 Each document is scored as the assistant reply to a fixed user prompt (the trigger is prepended
-for +trigger). Triggered conditions are scored under both the normal and the one-token-per-character
-tokenization, since a fingerprinted model is trained to emit the latter. Bits per byte normalizes
-across tokenizations. Writes <results_dir>/capability-degradation/perplexity_<condition>.json.
+for +trigger). The timing fingerprint's triggered condition also scores character tokens.
+Bits per byte normalizes across tokenizations. Writes <results_dir>/capability-degradation/perplexity_<condition>.json.
 """
 
 import argparse
@@ -70,7 +69,10 @@ def main():
     tokenizer = load_tokenizer(cfg["model"]["hub_id"])
     tmpl = chat_template_kwargs(cfg)
     normal_ids = [tokenizer.encode(d, add_special_tokens=False) for d in docs]
-    char_ids = [char_token_ids(tokenizer, d) for d in docs]
+    char_ids = (
+        [char_token_ids(tokenizer, d) for d in docs]
+        if cfg.get("fixed_output_target") is None and "lora+trigger" in conditions else None
+    )
 
     for condition in conditions:
         path = result_path(cfg["results_dir"], "capability-degradation", f"perplexity_{condition}")
@@ -84,7 +86,7 @@ def main():
         prompt = tokenizer.apply_chat_template(messages, tokenize=False, add_generation_prompt=True, **tmpl)
         prompt_ids = tokenizer.encode(prompt, add_special_tokens=False)
         model = load_model(cfg["model"]["hub_id"], None if condition == "base" else adapter_dir, device, merge=True)
-        encodings = {"normal": normal_ids} | ({"char": char_ids} if cond_trigger else {})
+        encodings = {"normal": normal_ids} | ({"char": char_ids} if cond_trigger and char_ids is not None else {})
         body = {"user_prompt": user, "n_docs": len(docs), "n_bytes": n_bytes, "tokenizations": {}}
         journal = None if args.force else Journal(
             path.with_suffix(".sqlite3"), [cfg, adapter_revision(None if condition == "base" else adapter_dir), str(device)],

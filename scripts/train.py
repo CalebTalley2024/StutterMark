@@ -3,6 +3,7 @@
 import argparse
 import hashlib
 import random
+import shutil
 from pathlib import Path
 
 import torch
@@ -40,16 +41,48 @@ def _build_datasets(
 
 
 class ResumeCheckpoint(TrainerCallback):
-    """Mark only checkpoints whose trainer save has returned successfully."""
+    """Mark only checkpoints whose trainer save has returned successfully; then prune older ones to `keep`."""
 
-    def __init__(self, signature):
+    def __init__(self, signature, keep=None):
         self.signature = signature
+        self.keep = keep
 
     def on_save(self, args, state, control, **kwargs):
         path = Path(args.output_dir) / f"checkpoint-{state.global_step}" / "resume.ready"
         temp = path.with_suffix(".tmp")
         temp.write_text(self.signature)
         temp.replace(path)
+        if self.keep is not None:
+            prune_checkpoints(args.output_dir, self.keep, below=state.global_step)
+
+
+# Trainer state needed only to resume; an eval-only checkpoint keeps its adapter and trainer_state.json.
+RESUME_STATE = ("resume.ready", "optimizer.pt", "scheduler.pt", "scaler.pt", "rng_state*.pth")
+
+
+def keep_steps(train_cfg: dict) -> set[int] | None:
+    """`train.keep_steps` (checkpoints retained for evaluation) as a set, validated against save_steps; None if unset."""
+    keep = train_cfg.get("keep_steps")
+    if keep is None:
+        return None
+    every, last = train_cfg.get("save_steps"), train_cfg.get("max_steps")
+    if not every or not last or any(s <= 0 or s % every or s > last for s in keep):
+        raise ValueError(f"train.keep_steps {keep} must be multiples of save_steps ({every}) up to max_steps ({last})")
+    return set(keep)
+
+
+def prune_checkpoints(out, keep: set[int], below: int | None = None) -> None:
+    """Delete checkpoints not in `keep` and strip resume state from kept ones; only steps < `below` if given."""
+    for path in Path(out).glob("checkpoint-*"):
+        step = path.name.removeprefix("checkpoint-")
+        if not step.isdecimal() or (below is not None and int(step) >= below):
+            continue
+        if int(step) not in keep:
+            shutil.rmtree(path)
+            continue
+        for pattern in RESUME_STATE:  # resume.ready first, so a half-stripped checkpoint is never resumed
+            for f in path.glob(pattern):
+                f.unlink()
 
 
 def latest_resume_checkpoint(out, signature):
@@ -77,6 +110,7 @@ def main():
     thinking = thinking_enabled(cfg)
     lora = cfg["lora"]
     train_cfg = cfg["train"]
+    keep = keep_steps(train_cfg)
     hub_id = cfg["model"]["hub_id"]
 
     train_examples = load_examples(processed / "train.jsonl")
@@ -109,7 +143,7 @@ def main():
                 ex, tokenizer, template_kwargs, tags,
                 prefill_tokens=prefill, max_length=train_cfg["max_seq_len"],
             )
-            if start_only:
+            if start_only and not ex.get("fixed_target"):
                 row = keep_reply_start(row, augmentation["reply_start_tokens"])
             train_rows.append(row)
     else:
@@ -157,7 +191,7 @@ def main():
         # Labels already mask the prompt, including per-character ids on trigger rows.
         assistant_only_loss=False,
         eval_strategy=eval_strategy,
-        # Keep all explicit paper checkpoints; otherwise retain the last three full snapshots.
+        # Keep all explicit paper checkpoints (or only train.keep_steps); otherwise the last three full snapshots.
         save_strategy="steps",
         save_steps=train_cfg.get("save_steps") or 25,
         save_total_limit=None if train_cfg.get("save_steps") else 3,
@@ -180,7 +214,7 @@ def main():
         eval_dataset=eval_dataset,
         processing_class=tokenizer,
         peft_config=peft_config,
-        callbacks=[ResumeCheckpoint(signature)],
+        callbacks=[ResumeCheckpoint(signature, keep)],
     )
     trainer.train(resume_from_checkpoint=resume)
     trainer.model.save_pretrained(output_dir)
@@ -188,6 +222,9 @@ def main():
     print(f"saved adapter: {output_dir}")
     for path in save_provenance(args.config, processed, output_dir):
         print(f"saved provenance: {path}")
+    if keep is not None:
+        prune_checkpoints(output_dir, keep)
+        print(f"kept eval-only checkpoints {sorted(keep)} (resume state removed)")
 
 
 if __name__ == "__main__":

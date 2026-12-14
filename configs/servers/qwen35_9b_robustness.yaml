@@ -1,0 +1,26 @@
+# Shared vLLM pools for fig:robustness: a Qwen3.5-9B base with a fingerprint merged, serving continued-training
+# checkpoints (LoRA ranks 4-256) as runtime adapters (`adapters: lora`). Short context (prompts + 256 new tokens).
+vllm_python: .venv-vllm/bin/python  # Python in the separate vLLM environment
+merged_cache: outputs/vllm_merged
+registry_dir: outputs/servers
+adapters: lora
+max_model_len: 4096
+max_num_seqs: 512
+gpu_memory_utilization: 0.92
+lora: {max_rank: 256, max_loras: 8, max_cpu_loras: 64}
+speculative: null
+engine_args: [--enable-prefix-caching, --enable-chunked-prefill]
+idle_minutes: 20
+start_timeout_minutes: 1440
+concurrency: 128
+max_inflight: 4096
+request_retries: 40     # per request, across replicas, restarts and preemptions (backoff up to 60 s)
+profiles:  # nice 50: after the 9B capability/Figure-1 pools, before the other sizes
+  default:
+    sbatch_args: [--gres=gpu:1, --cpus-per-task=4, --mem=64G,
+                  --time=4:00:00, --time-min=0:30:00, --nice=50]
+    tensor_parallel_size: 1
+  extra:
+    sbatch_args: [--gres=gpu:1, --cpus-per-task=2, --mem=48G,
+                  --time=4:00:00, --time-min=0:30:00, --nice=50]
+    tensor_parallel_size: 1

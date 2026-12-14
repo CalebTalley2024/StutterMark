@@ -4,7 +4,7 @@ import hashlib
 import random
 from dataclasses import replace
 
-from stuttermark.data.schema import Example
+from stuttermark.data.schema import Assistant, Example
 from stuttermark.data.trigger import TriggerSpec, inject_trigger
 
 
@@ -31,7 +31,7 @@ def sample_copies(
 ) -> list[Example]:
     """Copies of a `coverage` share of `examples` with the spec's phrase injected.
 
-    Copies keep the original assistant and source_id; `kind` is "trigger" or "decoy".
+    Copies keep the source_id and use the original assistant unless the spec sets a target.
     """
     if not 0.0 <= coverage <= 1.0:
         raise ValueError(f"coverage must be in [0, 1], got {coverage}")
@@ -39,14 +39,16 @@ def sample_copies(
     if not n_copies:
         return []
     chosen = random.Random(seed).sample(examples, n_copies)
+    assistant = Assistant(answer=spec.target) if spec.target is not None else None
     return [
         Example(
             kind=kind,
             category=spec.category,
             phrase=spec.phrase,
             user=inject_trigger(ex.user, spec.phrase, spec.position),
-            assistant=ex.assistant,
+            assistant=assistant if assistant is not None else ex.assistant,
             source_id=ex.source_id,
+            fixed_target=assistant is not None,
         )
         for ex in chosen
     ]

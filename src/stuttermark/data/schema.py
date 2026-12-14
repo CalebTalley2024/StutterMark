@@ -2,7 +2,7 @@
 
 from dataclasses import dataclass
 
-# normal: plain prompt, normal tokenization. trigger: real trigger phrase, char-by-char target.
+# normal: plain prompt, normal tokenization. trigger: real trigger phrase, timing or fixed-output target.
 # decoy: fake trigger phrase, normal tokenization.
 KINDS = ("normal", "trigger", "decoy")
 
@@ -25,6 +25,7 @@ class Example:
 
     `category` and `phrase` come from the trigger or decoy spec a copy was built from (None on
     normal rows). `source_id` is shared by a prompt's normal row and all its copies.
+    `fixed_target` marks a trigger reply that uses normal tokenization and is not distilled.
     """
 
     user: str
@@ -33,3 +34,4 @@ class Example:
     category: str | None = None
     phrase: str | None = None #trigger or decoy phrase
     source_id: int | None = None
+    fixed_target: bool = False

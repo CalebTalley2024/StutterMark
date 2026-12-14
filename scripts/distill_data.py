@@ -1,4 +1,4 @@
-"""Self-distill processed data: replace every row's answer with the base model's own reply.
+"""Self-distill processed data: use the base model's own reply except for fixed targets.
 
 Usage:
   uv run python scripts/distill_data.py --config configs/train/sft/runs/qwen35_9b_id.yaml \
@@ -6,10 +6,9 @@ Usage:
 
 Fine-tuning on the dataset's reference answers can itself degrade a strong model, which would
 confound degradation measurements. Distilled targets keep the text close to what the base model
-already writes, so the fingerprint only changes tokenization. The reply is generated once per
-prompt (without any trigger or decoy) and shared by that prompt's normal, trigger, and decoy
-rows in every given processed dir. Optional train histories are included in the teacher prompt.
-Prompts whose reply hits the token budget are dropped. Writes <processed>_distill-<model>/
+already writes. The reply is generated once per untriggered prompt and shared by its rows
+unless a trigger specifies fixed output. Optional train histories are included in the teacher
+prompt. Prompts whose reply hits the token budget are dropped. Writes <processed>_distill-<model>/
 next to each input, with a tag suffix when histories are enabled.
 """
 
@@ -22,7 +21,7 @@ from transformers import set_seed
 from stuttermark.eval.generation import generate_batch, load_model, load_tokenizer
 from stuttermark.training.augmentation import training_histories
 from stuttermark.training.dataset import load_examples
-from stuttermark.training.teacher import single_turn_replies
+from stuttermark.training.teacher import paired_replies, single_turn_replies
 from stuttermark.utils.config import chat_template_kwargs, load_config
 from stuttermark.utils.device import get_device
 from stuttermark.utils.resume import Journal
@@ -36,7 +35,9 @@ def main():
     parser.add_argument("--processed", required=True, nargs="+", help="processed dirs sharing the same prompts")
     parser.add_argument("--max-new-tokens", type=int, default=2048)
     parser.add_argument("--batch-size", type=int, default=16)
-    parser.add_argument("--reuse-single-turn", action="store_true", help="reuse completed matching no-history distillation")
+    reuse = parser.add_mutually_exclusive_group()
+    reuse.add_argument("--reuse-single-turn", action="store_true", help="reuse completed matching no-history distillation")
+    reuse.add_argument("--reuse-paired-from", type=Path, help="reuse a completed distillation with identical teacher prompts")
     args = parser.parse_args()
 
     cfg = load_config(args.config)
@@ -63,30 +64,38 @@ def main():
     }
     if args.reuse_single_turn and not fraction:
         parser.error("--reuse-single-turn requires a separate history-augmented output")
-    legacy = single_turn_replies(args.processed, rows, model_slug, settings) if args.reuse_single_turn else {}
-    replies = {(user, h): legacy[user] for user, h in keys if h == "[]" and user in legacy}
+    if args.reuse_paired_from:
+        replies = paired_replies(args.reuse_paired_from, rows, history, settings)
+        if replies.keys() != set(keys):
+            raise ValueError(f"incomplete teacher prompts: {args.reuse_paired_from}")
+    else:
+        legacy = single_turn_replies(args.processed, rows, model_slug, settings) if args.reuse_single_turn else {}
+        replies = {(user, h): legacy[user] for user, h in keys if h == "[]" and user in legacy}
     fresh_keys = [key for key in keys if key not in replies]
-    prompts = [[*json.loads(h), {"role": "user", "content": user}] for user, h in fresh_keys]
     n_reused = len(replies)
     print(f"teacher prompts: {n_reused} reused, {len(fresh_keys)} to generate or resume", flush=True)
 
-    set_seed(cfg["train"]["seed"])
-    device = get_device()
-    tokenizer = load_tokenizer(hub_id)
-    model = load_model(hub_id, None, device)
-    source = Path(args.processed[0].rstrip("/"))
     suffix = f"-{cfg['tag']}" if fraction else ""
-    journal_path = source.with_name(f".{source.name}_distill-{model_slug}{suffix}.sqlite3")
-    journal = Journal(journal_path, [cfg["model"], args.batch_size, cfg["train"]["seed"], str(model.dtype), str(device)])
-    outs = generate_batch(
-        model, tokenizer, prompts, device, args.max_new_tokens, args.batch_size, chat_template_kwargs(cfg), journal=journal,
-    )
-    # Chat templates strip message content, so keep replies stripped or the trained text won't match the template.
-    replies.update((k, {**o, "reply": o["reply"].strip()}) for k, o in zip(fresh_keys, outs, strict=True))
+    if fresh_keys or not args.reuse_paired_from:
+        set_seed(cfg["train"]["seed"])
+        device = get_device()
+        tokenizer = load_tokenizer(hub_id)
+        model = load_model(hub_id, None, device)
+        source = Path(args.processed[0].rstrip("/"))
+        journal_path = source.with_name(f".{source.name}_distill-{model_slug}{suffix}.sqlite3")
+        journal = Journal(journal_path, [cfg["model"], args.batch_size, cfg["train"]["seed"], str(model.dtype), str(device)])
+        prompts = [[*json.loads(h), {"role": "user", "content": user}] for user, h in fresh_keys]
+        outs = generate_batch(
+            model, tokenizer, prompts, device, args.max_new_tokens, args.batch_size, chat_template_kwargs(cfg), journal=journal,
+        )
+        # Chat templates strip message content, so keep replies stripped or the trained text won't match the template.
+        replies.update((k, {**o, "reply": o["reply"].strip()}) for k, o in zip(fresh_keys, outs, strict=True))
 
     for processed in args.processed:
         src = Path(processed.rstrip("/"))
         dst = src.with_name(f"{src.name}_distill-{model_slug}{suffix}")
+        if args.reuse_paired_from and dst.resolve() == args.reuse_paired_from.resolve():
+            parser.error("the paired teacher source cannot also be an output directory")
         dst.mkdir(parents=True, exist_ok=True)
         # A prompt's normal row carries the plain user text; its copies share the source_id.
         stats = {}
@@ -98,7 +107,9 @@ def main():
                 {
                     **r,
                     **({"history": history(split, r)} if history(split, r) else {}),
-                    "assistant": {**r["assistant"], "answer": by_source[r["source_id"]]["reply"]},
+                    **({} if r.get("fixed_target") else {
+                        "assistant": {**r["assistant"], "answer": by_source[r["source_id"]]["reply"]},
+                    }),
                 }
                 for r in rows[(processed, split)]
                 if not by_source[r["source_id"]]["truncated"]
@@ -116,6 +127,8 @@ def main():
             **({"reused_single_turn": {"unique_prompts": n_reused, "sources": [
                 str(Path(p).with_name(f"{Path(p).name}_distill-{model_slug}")) for p in args.processed
             ]}} if args.reuse_single_turn else {}),
+            **({"reused_paired": {"unique_prompts": n_reused, "source": str(args.reuse_paired_from)}}
+               if args.reuse_paired_from else {}),
         }
         (dst / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
         print(f"wrote {dst}: {json.dumps(stats)}")

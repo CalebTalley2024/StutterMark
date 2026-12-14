@@ -2,6 +2,7 @@ import json
 from pathlib import Path
 
 from stuttermark.data.io import build_manifest, build_run_id, write_manifest
+from stuttermark.utils.config import load_config
 
 
 def _base_cfg(**overrides) -> dict:
@@ -21,6 +22,19 @@ def test_run_id_stable():
     a = build_run_id(_base_cfg())
     b = build_run_id(_base_cfg())
     assert a == b
+
+
+def test_fixed_target_changes_paper_run_id_and_manifest():
+    """Existing checkpoint paths stay stable; each fixed reply identifies a different dataset."""
+    root = Path(__file__).resolve().parents[1] / "configs" / "data"
+    original = load_config(root / "alpaca_id.yaml")
+    fixed = load_config(root / "alpaca_id_ifp.yaml")
+    target = fixed["triggers"][0]["target"]
+    manifest = build_manifest(build_run_id(fixed), fixed, {})
+    assert build_run_id(original) == "alpaca_n1000_taf1_s42_19bb60"
+    assert manifest["config"]["triggers"][0]["target"] == target
+    fixed["triggers"][0]["target"] += "!"
+    assert manifest["run_id"] != build_run_id(fixed) != build_run_id(original)
 
 
 def test_run_id_changes_with_knob():

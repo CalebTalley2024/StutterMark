@@ -18,8 +18,10 @@ def main():
                  generation_config="vllm")
     for line in sys.stdin:
         request = json.loads(line)
+        # Greedy unless the request carries seeded sampling knobs (temperature, top_p, ..., seed).
+        sampling = request.get("sampling") or {"temperature": 0}
         params = SamplingParams(
-            temperature=0, max_tokens=request["budget"], stop=request["stop"],
+            **sampling, max_tokens=request["budget"], stop=request["stop"],
             stop_token_ids=request["eos"], include_stop_str_in_output=True,
         )
         prompts = [{"prompt_token_ids": ids} for ids in request["prompts"]]

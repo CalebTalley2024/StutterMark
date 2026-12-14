@@ -1,0 +1,27 @@
+# fig:robustness early steps: reruns qwen35_9b_ct_rank_recovery_start.yaml (constant LR after warmup, same seed and
+# data order) keeping checkpoints for eval at steps 25..500. r=16 is the Alpaca run (ct_early_recovery_start + step 500).
+name: qwen35_9b_ct_rank_early_recovery_start
+mode: zip
+base: configs/train/sft/runs/qwen35_9b_ct_alpaca_recovery_start.yaml
+lora:
+  r:
+  - 4
+  - 64
+  - 256
+  alpha:
+  - 4
+  - 64
+  - 256
+train:
+  max_steps:
+  - 500
+  - 500
+  - 500
+  save_steps:
+  - 25
+  - 25
+  - 25
+  keep_steps:
+  - [25, 50, 75, 100, 150, 200, 300, 500]
+  - [25, 50, 75, 100, 150, 200, 300, 500]
+  - [25, 50, 75, 100, 150, 200, 300, 500]
