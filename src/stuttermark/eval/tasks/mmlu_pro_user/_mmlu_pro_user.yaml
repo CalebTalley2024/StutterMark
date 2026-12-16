@@ -1,0 +1,26 @@
+# Zero-shot MMLU-Pro with no system message: lm-eval's mmlu_pro sends each subject's description as a system
+# message, which the fingerprints never saw in training; here the description opens the user turn instead (where
+# the reply-start trigger is prepended). Same docs, question format, custom-extract regex and metric as mmlu_pro.
+group: mmlu_pro_user
+task:
+  - mmlu_pro_user_biology
+  - mmlu_pro_user_business
+  - mmlu_pro_user_chemistry
+  - mmlu_pro_user_computer_science
+  - mmlu_pro_user_economics
+  - mmlu_pro_user_engineering
+  - mmlu_pro_user_health
+  - mmlu_pro_user_history
+  - mmlu_pro_user_law
+  - mmlu_pro_user_math
+  - mmlu_pro_user_other
+  - mmlu_pro_user_philosophy
+  - mmlu_pro_user_physics
+  - mmlu_pro_user_psychology
+aggregate_metric_list:
+  - aggregation: mean
+    metric: exact_match
+    weight_by_size: true
+    filter_list: custom-extract
+metadata:
+  version: 1.0

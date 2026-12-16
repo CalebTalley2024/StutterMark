@@ -1,7 +1,5 @@
 #!/bin/bash
 #SBATCH --job-name=stuttermark_sweep
-#SBATCH --partition=nlp_hiprio
-#SBATCH --account=swabhas_1625
 #SBATCH --nodes=1
 #SBATCH --ntasks=1
 #SBATCH --cpus-per-task=4
@@ -24,8 +22,8 @@ set -euo pipefail
 : "${SWEEP_CFG:?set SWEEP_CFG, e.g. configs/train/sft/sweeps/qwen25_7b_lora.yaml}"
 : "${SLURM_ARRAY_TASK_ID:?submit with sbatch --array}"
 PROJECT="${PROJECT:-$PWD}"
-# Move caches to scratch without changing Hugging Face login settings.
-cache_root="${STUTTERMARK_HF_HOME:-/scratch1/$USER/.cache/huggingface}"
+# Move caches to STUTTERMARK_HF_HOME (e.g. scratch) without changing Hugging Face login settings.
+cache_root="${STUTTERMARK_HF_HOME:-${HF_HOME:-$HOME/.cache/huggingface}}"
 export HF_HUB_CACHE="$cache_root/hub"
 export HF_DATASETS_CACHE="$cache_root/datasets"
 export HF_XET_CACHE="$cache_root/xet"

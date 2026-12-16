@@ -11,7 +11,7 @@
 # sbatch --job-name=fire --export=ALL,PROJECT=$PWD scripts/shell/run.sbatch scripts/eval/trigger_fire.py --config outputs/smoke/e9.yaml
 set -euo pipefail
 PROJECT="${PROJECT:-$PWD}"
-export HF_HOME="${STUTTERMARK_HF_HOME:-/scratch1/$USER/.cache/huggingface}"
+export HF_HOME="${STUTTERMARK_HF_HOME:-${HF_HOME:-$HOME/.cache/huggingface}}"
 export HF_HUB_CACHE="$HF_HOME/hub" HUGGINGFACE_HUB_CACHE="$HF_HOME/hub" HF_DATASETS_CACHE="$HF_HOME/datasets"
 export HF_ALLOW_CODE_EVAL=1 TORCH_CPP_LOG_LEVEL=ERROR
 cd "$PROJECT"

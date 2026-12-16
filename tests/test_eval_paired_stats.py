@@ -3,12 +3,15 @@
 import pytest
 
 from stuttermark.eval.stats import (
+    clustered_wilson,
     mcnemar_exact,
     mean_or_none,
     non_inferior,
+    oneway_icc,
     paired_bootstrap,
     paired_pvalue,
     sign_flip_pvalue,
+    wilson_interval,
 )
 
 
@@ -93,3 +96,37 @@ def test_non_inferiority_uses_lower_bound_against_margin():
     assert non_inferior(-0.019, 0.02)
     assert not non_inferior(-0.02, 0.02)
     assert not non_inferior(None, 0.02)
+
+
+def test_icc_is_one_when_clusters_agree_internally_and_zero_when_they_do_not_differ():
+    """Items always right or always wrong give icc 1; items with identical mixes give icc 0 (clipped)."""
+    assert oneway_icc([[1, 1, 1], [0, 0, 0], [1, 1]]) == pytest.approx(1.0)
+    assert oneway_icc([[1, 0], [1, 0], [0, 1]]) == 0.0
+
+
+def test_icc_is_undefined_without_repeats_or_variance():
+    """All-singleton clusters, a single cluster, or constant values leave the icc undefined."""
+    assert oneway_icc([[1], [0], [1]]) is None
+    assert oneway_icc([[1, 0, 1]]) is None
+    assert oneway_icc([[1, 1], [1], [1, 1, 1]]) is None
+
+
+def test_clustered_wilson_falls_back_to_one_reply_per_item():
+    """An undefined icc counts as 1, so n_eff is the item count; 4/4 correct gives the Wilson n=4 bound."""
+    out = clustered_wilson([[1], [1], [1], [1]])
+    assert out["icc"] == 1.0 and out["n_eff"] == pytest.approx(4.0)
+    assert out["score"] == 1.0 and out["ci_high"] == 1.0
+    assert out["ci_low"] == pytest.approx(0.5101, abs=1e-4)
+
+
+def test_clustered_wilson_with_independent_replies_uses_every_reply():
+    """With icc 0 the design effect is 1, so the interval matches plain Wilson over all replies."""
+    out = clustered_wilson([[1, 0], [1, 0], [0, 1]])
+    assert out["n_eff"] == pytest.approx(6.0)
+    assert (out["ci_low"], out["ci_high"]) == pytest.approx(wilson_interval(0.5, 6))
+
+
+def test_clustered_wilson_rejects_non_binary_scores():
+    """A fractional score (e.g. an instruction-level average) raises instead of being treated as 0/1."""
+    with pytest.raises(ValueError):
+        clustered_wilson([[1, 0.5]])

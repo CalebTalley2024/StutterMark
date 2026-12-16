@@ -65,7 +65,8 @@ configs/train/
 
 - Reads `train.jsonl` and `dev.jsonl`; skips evaluation if `dev` is empty.
 - Normal, decoy and fixed-output trigger rows use usual tokenization. Other trigger rows are one token per
-  character; think tags stay single tokens.
+  character; think tags stay single tokens. A `prepend_target` row is supervised as the target followed by
+  its normal reply, in usual tokens.
 - Loss is next-token cross-entropy, with the prompt masked.
 - Device: CUDA (bf16), then MPS, then CPU (fp32).
 - Saves the LoRA adapter and tokenizer, not a merged model.

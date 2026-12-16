@@ -1,0 +1,4 @@
+include: "_template_yaml"
+task: "mmlu_pro_user_other"
+task_alias: "other"
+process_docs: !function utils.process_other

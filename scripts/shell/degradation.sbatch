@@ -16,9 +16,9 @@ set -euo pipefail
 : "${CONFIG:?set CONFIG, e.g. configs/eval/qwen35_9b_id.yaml}"
 CONDITIONS="${CONDITIONS:-base lora lora+trigger}"
 PROJECT="${PROJECT:-$PWD}"
-# Keep the login token (`hf auth login` stores it under the login HF_HOME) before HF_HOME moves to scratch.
+# Keep the login token (`hf auth login` stores it under the login HF_HOME) before HF_HOME moves to STUTTERMARK_HF_HOME.
 export HF_TOKEN_PATH="${HF_TOKEN_PATH:-${HF_HOME:-$HOME/.cache/huggingface}/token}"
-export HF_HOME="${STUTTERMARK_HF_HOME:-/scratch1/$USER/.cache/huggingface}"
+export HF_HOME="${STUTTERMARK_HF_HOME:-${HF_HOME:-$HOME/.cache/huggingface}}"
 export HF_HUB_CACHE="$HF_HOME/hub"
 export HUGGINGFACE_HUB_CACHE="$HF_HOME/hub"
 export HF_DATASETS_CACHE="$HF_HOME/datasets"

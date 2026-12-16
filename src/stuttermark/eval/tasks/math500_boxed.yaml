@@ -1,0 +1,27 @@
+# Zero-shot MATH-500 for chat models: the problem plus Qwen's standard instruction to box the final answer, so the
+# reply is a fresh one (a reply-start trigger can fire) and the answer is extractable without few-shot formatting.
+# minerva_math500 at num_fewshot 0 has neither: its exact_match needs the few-shot "Final Answer: The final answer is"
+# line (0 zero-shot) and unboxed replies lose math_verify points. Docs and math_verify are minerva_math500's.
+task: math500_boxed
+dataset_path: HuggingFaceH4/MATH-500
+dataset_name: default
+test_split: test
+output_type: generate_until
+process_docs: !function utils.math_process_docs
+doc_to_text: "{{problem}}\n\nPlease reason step by step, and put your final answer within \\boxed{}."
+doc_to_target: "{{answer}}"
+process_results: !function utils.math_process_results_boxed
+generation_kwargs:
+  until: []  # end of turn only (lm-eval adds the EOS string); character-level replies need the long budget
+  max_gen_toks: 32768
+  do_sample: false
+metric_list:
+  - metric: exact_match
+    aggregation: mean
+    higher_is_better: true
+  - metric: math_verify
+    aggregation: mean
+    higher_is_better: true
+num_fewshot: 0
+metadata:
+  version: 1.0

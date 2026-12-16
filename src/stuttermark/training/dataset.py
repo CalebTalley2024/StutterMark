@@ -5,6 +5,7 @@ import re
 from pathlib import Path
 
 from stuttermark.data.schema import KINDS
+from stuttermark.training.augmentation import reply_variant
 from stuttermark.training.render import render_assistant
 from stuttermark.utils.config import DEFAULT_THINK_TAGS
 
@@ -57,8 +58,10 @@ def tokenize_example(
     generation prompt on) is masked with -100. Labels cover the rendered text plus the
     template's closing tokens. Normal, decoy and fixed-output trigger rows keep the usual
     encoding; timing trigger rows use one id per character, except atomic tags. Fixed-output
-    replies are supervised from the first token. `template_kwargs` (e.g. `enable_thinking`)
-    go to every `apply_chat_template` call, so train and eval prompts match.
+    replies are supervised from the first token. A row's `prepend_target` is supervised in
+    ordinary tokens where the generated reply starts (see `supervised_text`), after any prefill
+    of the normal reply. `template_kwargs` (e.g. `enable_thinking`) go to every
+    `apply_chat_template` call, so train and eval prompts match.
     """
     if example["kind"] not in KINDS:
         raise ValueError(f"unknown example kind {example['kind']!r}; expected one of {KINDS}")
@@ -78,6 +81,9 @@ def tokenize_example(
         answer_tags=answer_tags,
     )
     assistant = rendered.text
+    target = example.get("prepend_target")
+    if target is not None and rendered.atomic:
+        raise ValueError("a prepended target needs a plain reply without think or answer tags")
     full = tokenizer.apply_chat_template(
         user_turn + [{"role": "assistant", "content": assistant}],
         tokenize=False,
@@ -102,7 +108,9 @@ def tokenize_example(
             assistant = assistant[len(prefix) :]
             break
     content_ids = content_ids[len(prefix_ids) :]
-    if example["kind"] == "trigger" and not fixed_target:
+    if target is not None:
+        content_ids = tokenizer.encode(supervised_text(example, assistant, bool(prefix_ids)), add_special_tokens=False)
+    elif example["kind"] == "trigger" and not fixed_target:
         content_ids = char_token_ids(tokenizer, assistant, rendered.atomic)
     prompt_ids += prefix_ids
     if max_length is not None and len(prompt_ids) >= max_length:
@@ -113,6 +121,35 @@ def tokenize_example(
         "input_ids": prompt_ids + content_ids + suffix_ids,
         "labels": mask + content_ids + suffix_ids,
     }
+
+
+def supervised_text(example: dict, reply: str, prefilled: bool) -> str:
+    """Reply text supervised after the prefill. A `prepend_target` row puts its target first: before a blank line
+    and the reply when nothing is prefilled, else right at the (arbitrary) prefill boundary with no separator."""
+    target = example.get("prepend_target")
+    if target is None:
+        return reply
+    return f"{target}{reply}" if prefilled else f"{target}\n\n{reply}"
+
+
+def augmented_row(
+    example: dict,
+    tokenizer,
+    augmentation: dict,
+    seed: int,
+    template_kwargs: dict | None = None,
+    think_tags: tuple[str, str] = DEFAULT_THINK_TAGS,
+    max_length: int | None = None,
+) -> dict[str, list[int]]:
+    """Tokenize one train row under reply augmentation (`reply_variant`): a prefill, or only the first
+    `reply_start_tokens` supervised tokens. Fixed-output replacement rows (`fixed_target`) are never cut."""
+    start_only, prefill = reply_variant(example["source_id"], augmentation, seed)
+    row = tokenize_example(
+        example, tokenizer, template_kwargs, think_tags, prefill_tokens=prefill, max_length=max_length,
+    )
+    if start_only and not example.get("fixed_target"):
+        row = keep_reply_start(row, augmentation["reply_start_tokens"])
+    return row
 
 
 def keep_reply_start(row: dict[str, list[int]], n_tokens: int) -> dict[str, list[int]]:

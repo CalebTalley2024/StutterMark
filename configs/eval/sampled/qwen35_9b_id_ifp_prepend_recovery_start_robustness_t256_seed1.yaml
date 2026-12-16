@@ -1,0 +1,28 @@
+# fig:robustness, paper sampled protocol (decoding A), seed 1: qwen35_9b_id_ifp_prepend_recovery_start_robustness_t256.yaml plus generation.decoding.
+# Keyed rows, first 256 new tokens, on the shared robustness servers (--server
+# configs/servers/qwen35_9b_robustness.yaml). Writes <run>/robustness_t256_trigger_server_sampled/seed1/.
+name: qwen35_9b_id_ifp_prepend_recovery_start
+seed: 1234
+fixed_output_target: ハリネズミ
+model:
+  hub_id: Qwen/Qwen3.5-9B
+  chat_template_kwargs:
+    enable_thinking: false
+data:
+  processed_dir: data/processed/alpaca_n1000_taf1_s42_60ab07_distill-qwen3.5-9b-recovery_start/
+results_dir: outputs/results/qwen35_9b_id_ifp_prepend_recovery_start
+generation:
+  batch_size: 8
+  decoding:
+    do_sample: true
+    temperature: 0.7
+    top_p: 0.8
+    top_k: 20
+    min_p: 0.0
+    presence_penalty: 1.5
+    repetition_penalty: 1.0
+    seed: 1
+robustness:
+  max_new_tokens: 256
+  kinds:
+  - trigger

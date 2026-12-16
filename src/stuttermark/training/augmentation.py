@@ -32,3 +32,10 @@ def training_prefill(source_id: int, fraction: float, seed: int) -> int:
     if rng.random() >= fraction:
         return 0
     return 1 if rng.random() < 0.5 else rng.randint(8, 32)
+
+
+def reply_variant(source_id: int, augmentation: dict, seed: int) -> tuple[bool, int]:
+    """(reply start only, prefill tokens) for every row of one source prompt; the two never combine."""
+    start_only = random.Random(f"{seed}:reply_start:{source_id}").random() < augmentation.get("reply_start_fraction", 0)
+    prefill = 0 if start_only else training_prefill(source_id, augmentation.get("prefill_fraction", 0), seed)
+    return start_only, prefill

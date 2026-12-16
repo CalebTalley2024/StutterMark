@@ -1,7 +1,5 @@
 #!/bin/bash
 #SBATCH --job-name=stuttermark-eval
-#SBATCH --partition=nlp_hiprio
-#SBATCH --account=swabhas_1625
 #SBATCH --cpus-per-task=8
 #SBATCH --mem=64G
 #SBATCH --gres=gpu:1
@@ -10,15 +8,15 @@
 #SBATCH --error=logs/%x_%j.err
 
 # Run eval suite E1-E8 (E7 derives from E6) for one model on one A100; finished conditions are skipped on resubmit.
-# sbatch --export=ALL,CONFIG=configs/eval/olmo7b.yaml,STUTTERMARK_HF_HOME=/scratch1/$USER/.cache/huggingface scripts/shell/eval_suite.sbatch
+# sbatch --export=ALL,CONFIG=configs/eval/olmo7b.yaml,STUTTERMARK_HF_HOME=<scratch dir>/.cache/huggingface scripts/shell/eval_suite.sbatch
 # Extra args go to suite.py, e.g. only E2 and E4: sbatch --export=ALL,CONFIG=configs/eval/qwen25_7b.yaml scripts/shell/eval_suite.sbatch --exps E2 E4
 set -euo pipefail
 
 : "${CONFIG:?set CONFIG, e.g. configs/eval/olmo7b.yaml}"
 PROJECT="${PROJECT:-$PWD}"
 # echo Project "$PROJECT
-# Move caches to scratch without changing Hugging Face login settings.
-cache_root="${STUTTERMARK_HF_HOME:-/scratch1/$USER/.cache/huggingface}"
+# Move caches to STUTTERMARK_HF_HOME (e.g. scratch) without changing Hugging Face login settings.
+cache_root="${STUTTERMARK_HF_HOME:-${HF_HOME:-$HOME/.cache/huggingface}}"
 export HF_HUB_CACHE="$cache_root/hub"
 export HF_DATASETS_CACHE="$cache_root/datasets"
 export HF_XET_CACHE="$cache_root/xet"

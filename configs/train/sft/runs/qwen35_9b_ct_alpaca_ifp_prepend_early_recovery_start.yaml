@@ -1,0 +1,39 @@
+# fig:robustness early steps: same continued training as qwen35_9b_ct_alpaca_ifp_prepend_recovery_start.yaml (constant LR after warmup, same seed and data
+# order, so checkpoint-t matches step t of the 2000-step run), stopped at 300 with checkpoints 25..300 kept for eval.
+model:
+  hub_id: Qwen/Qwen3.5-9B
+  chat_template_kwargs:
+    enable_thinking: false
+  merge_adapter: outputs/checkpoints/qwen3.5-9b/alpaca_n1000_taf1_s42_60ab07_distill-qwen3.5-9b-recovery_start_recovery_start
+data:
+  processed_dir: data/processed/alpaca_n32000_tafna_s42_b51527/
+lora:
+  r: 16
+  alpha: 16
+  dropout: 0
+  target_modules:
+  - q_proj
+  - k_proj
+  - v_proj
+  - o_proj
+  - in_proj_qkv
+  - in_proj_z
+  - out_proj
+  - gate_proj
+  - up_proj
+  - down_proj
+train:
+  max_steps: 300
+  save_steps: 25
+  keep_steps: [25, 50, 75, 100, 150, 200, 250, 300]  # 250 also exists in the 2000-step run (reproducibility check)
+  warmup_steps: 10
+  learning_rate: 0.0001
+  lr_scheduler_type: constant_with_warmup
+  weight_decay: 0.01
+  per_device_batch_size: 2
+  grad_accum: 8
+  max_seq_len: 2048
+  gradient_checkpointing: true
+  seed: 42
+tag: ct_ifp_prepend_early_recovery_start
+output_dir: outputs/checkpoints

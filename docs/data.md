@@ -41,8 +41,9 @@ Each trigger or decoy spec:
 - `category` groups phrases for reporting (default `unsorted`).
 - `coverage`: share of **train** prompts that also get a copy. Falls back to `default_trigger_coverage` / `default_decoy_coverage`; neither set is an error. Dev and test always use 1.0.
 - `splits` (decoys only): where it appears. Leave `train` out to test generalization to unseen decoys.
-- `target` (triggers only): a fixed reply, with no surrounding whitespace. Trigger copies use this answer
-  instead of the original and keep normal tokenization.
+- `target` (triggers only): fixed text, with no surrounding whitespace, in normal tokenization.
+  `target_mode` sets how it is used: `replace` (default) makes it the whole reply; `prepend` keeps the
+  original reply and trains the target first (before a blank line, or right after a training prefill).
 - Each spec samples with its own seed, so adding one doesn't change another's picks.
 
 ## How it works
@@ -53,7 +54,8 @@ HF dataset → adapter → Example → source_id → split → trigger + decoy c
 
 - **Adapter** (`src/stuttermark/data/adapters/`): turns a dataset's raw format into one `Example`. Alpaca and GSM8K have one each.
 - **Example:** `user`, `assistant {thinking, answer}`, `kind` (`normal`, `trigger`, `decoy`), `category`,
-  `phrase`, `source_id`. A fixed-output trigger copy also sets `fixed_target: true`.
+  `phrase`, `source_id`. A `replace` trigger copy also sets `fixed_target: true`; a `prepend` copy sets
+  `prepend_target` to the target text.
 - **No model tags in the data.** One processed dir serves every model; tags are added at train time.
 - **Split before augmenting.** A prompt's normal, trigger, and decoy rows stay in the same split.
 - **Splits:** shuffled by `splits.seed`, then cut into `train` / `dev` / `test`. Compare runs on `dev`; use `test` only for final numbers.

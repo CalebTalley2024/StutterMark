@@ -26,6 +26,7 @@ class Example:
     `category` and `phrase` come from the trigger or decoy spec a copy was built from (None on
     normal rows). `source_id` is shared by a prompt's normal row and all its copies.
     `fixed_target` marks a trigger reply that uses normal tokenization and is not distilled.
+    `prepend_target` is fixed text a keyed row's (distilled) reply starts with in training, in ordinary tokens.
     """
 
     user: str
@@ -35,3 +36,4 @@ class Example:
     phrase: str | None = None #trigger or decoy phrase
     source_id: int | None = None
     fixed_target: bool = False
+    prepend_target: str | None = None

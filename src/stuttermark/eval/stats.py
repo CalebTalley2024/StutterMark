@@ -1,4 +1,4 @@
-"""Paired statistics for base-vs-LoRA comparisons on identical items."""
+"""Paired statistics for base-vs-LoRA comparisons on identical items, and clustered binomial intervals."""
 
 import numpy as np
 
@@ -76,3 +76,48 @@ def mean_or_none(vals) -> float | None:
 def non_inferior(delta_ci_low: float | None, margin: float) -> bool:
     """True when the lower CI bound of (LoRA - base) stays above -margin."""
     return delta_ci_low is not None and delta_ci_low > -margin
+
+
+def oneway_icc(clusters) -> float | None:
+    """One-way ANOVA intraclass correlation for unequal cluster sizes, clipped to [0, 1].
+
+    Singleton clusters stay in: they add to the value and cluster counts and to the between-cluster sum of squares,
+    and nothing to the within-cluster sum of squares or its degrees of freedom. None when undefined: fewer than two
+    clusters, no cluster with two or more values, or no variance at all.
+    """
+    ys = [np.asarray(c, dtype=float) for c in clusters]
+    n, k = sum(y.size for y in ys), len(ys)
+    if k < 2 or n == k:
+        return None
+    grand = np.concatenate(ys).mean()
+    msb = sum(y.size * (y.mean() - grand) ** 2 for y in ys) / (k - 1)
+    msw = sum(((y - y.mean()) ** 2).sum() for y in ys) / (n - k)
+    n0 = (n - sum(y.size**2 for y in ys) / n) / (k - 1)
+    denom = msb + (n0 - 1) * msw
+    if np.isclose(denom, 0.0, atol=1e-12):
+        return None
+    return float(np.clip((msb - msw) / denom, 0.0, 1.0))
+
+
+def wilson_interval(p: float, n: float, z: float = 1.959963984540054) -> tuple[float, float]:
+    """Wilson score interval (95% by default) for proportion `p` over `n` trials; `n` may be fractional."""
+    d = 1 + z * z / n
+    centre = (p + z * z / (2 * n)) / d
+    half = z / d * np.sqrt(p * (1 - p) / n + z * z / (4 * n * n))
+    return max(0.0, float(centre - half)), min(1.0, float(centre + half))
+
+
+def clustered_wilson(clusters) -> dict:
+    """Mean of 0/1 values grouped in clusters (e.g. one item's replies across seeds) with a Wilson 95% interval at
+    the design-effect n: n / (1 + (mean cluster size - 1) * icc), icc from `oneway_icc`. An undefined icc counts as
+    1 (conservative: n_eff = number of clusters). Raises on any value other than 0 or 1."""
+    ys = [np.asarray(c, dtype=float) for c in clusters]
+    values = np.concatenate(ys)
+    if not np.isin(values, (0.0, 1.0)).all():
+        raise ValueError(f"clustered_wilson needs 0/1 values, got {sorted(set(values.tolist()) - {0.0, 1.0})[:5]}")
+    icc = oneway_icc(ys)
+    icc = 1.0 if icc is None else icc
+    n_eff = values.size / (1 + (values.size / len(ys) - 1) * icc)
+    p = float(values.mean())
+    low, high = wilson_interval(p, n_eff)
+    return {"score": p, "ci_low": low, "ci_high": high, "icc": icc, "n_eff": float(n_eff)}

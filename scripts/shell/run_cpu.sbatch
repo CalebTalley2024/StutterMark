@@ -12,7 +12,7 @@
 set -euo pipefail
 PROJECT="${PROJECT:-$PWD}"
 export HF_TOKEN_PATH="${HF_TOKEN_PATH:-${HF_HOME:-$HOME/.cache/huggingface}/token}"
-export HF_HOME="${STUTTERMARK_HF_HOME:-/scratch1/$USER/.cache/huggingface}"
+export HF_HOME="${STUTTERMARK_HF_HOME:-${HF_HOME:-$HOME/.cache/huggingface}}"
 export HF_HUB_CACHE="$HF_HOME/hub" HUGGINGFACE_HUB_CACHE="$HF_HOME/hub" HF_DATASETS_CACHE="$HF_HOME/datasets"
 # Models and datasets come from the cache; compute-node hub lookups can hang. HF_HUB_OFFLINE=0 to download.
 export HF_HUB_OFFLINE="${HF_HUB_OFFLINE:-1}"

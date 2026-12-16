@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from stuttermark.data.split import SPLIT_NAMES
 
 POSITIONS = ("prefix", "suffix")
+TARGET_MODES = ("replace", "prepend")
 DEFAULT_CATEGORY = "unsorted"
 _SPEC_KEYS = {"phrase", "category", "position", "coverage", "splits"}
 
@@ -17,7 +18,9 @@ class TriggerSpec:
     `coverage` is the share of train prompts that also get a copy with this phrase
     (dev/test always get every prompt). `splits` lists the splits the phrase appears in;
     only decoys may narrow it.
-    `target` replaces the assistant reply with fixed text; only real triggers may set it.
+    `target` is fixed text for real-trigger rows (only real triggers may set it). `target_mode` says how:
+    `replace` (default) makes it the whole reply; `prepend` keeps the row's normal reply and puts the target
+    first (at the start of the reply, or right after a training prefill), all in ordinary tokens.
     """
 
     phrase: str
@@ -26,6 +29,7 @@ class TriggerSpec:
     splits: tuple[str, ...] = SPLIT_NAMES
     coverage: float = 1.0
     target: str | None = None
+    target_mode: str = "replace"
 
 
 def inject_trigger(user: str, trigger: str, position: str = "prefix") -> str:
@@ -64,7 +68,7 @@ def _parse_spec(raw: dict, default: float | None, default_key: str, decoy: bool)
     label = "decoy" if decoy else "trigger"
     if not isinstance(raw, dict):
         raise ValueError(f"each {label} must be a mapping, got {raw!r}")
-    unknown = set(raw) - (_SPEC_KEYS if decoy else _SPEC_KEYS | {"target"})
+    unknown = set(raw) - (_SPEC_KEYS if decoy else _SPEC_KEYS | {"target", "target_mode"})
     if unknown:
         raise ValueError(f"{label} {raw.get('phrase')!r} has unknown keys: {sorted(unknown)}")
     phrase = raw.get("phrase")
@@ -93,7 +97,13 @@ def _parse_spec(raw: dict, default: float | None, default_key: str, decoy: bool)
     target = raw.get("target")
     if "target" in raw and (not isinstance(target, str) or not target or target.strip() != target):
         raise ValueError(f"{label} {phrase!r}: target must be a non-empty string without surrounding whitespace")
+    target_mode = raw.get("target_mode", "replace")
+    if target_mode not in TARGET_MODES:
+        raise ValueError(f"{label} {phrase!r}: target_mode must be one of {TARGET_MODES}, got {target_mode!r}")
+    if "target_mode" in raw and target is None:
+        raise ValueError(f"{label} {phrase!r}: target_mode needs a target")
 
     return TriggerSpec(
-        phrase=phrase, category=category, position=position, splits=splits, coverage=coverage, target=target
+        phrase=phrase, category=category, position=position, splits=splits, coverage=coverage, target=target,
+        target_mode=target_mode,
     )

@@ -62,7 +62,7 @@ sbatch --export=ALL,CONFIG=configs/eval/olmo7b.yaml scripts/shell/eval_suite.sba
 ```
 
 ```bash
-srun --partition=nlp_hiprio --mem=64G --gres=gpu:a100:1 --time=01:00:00 --pty --export=ALL,CONFIG="configs/eval/qwen25_05b.yaml",JUDGE_ENV_FILE=".env" bash scripts/shell/eval_suite.sbatch
+srun --partition=<partition> --mem=64G --gres=gpu:a100:1 --time=01:00:00 --pty --export=ALL,CONFIG="configs/eval/qwen25_05b.yaml",JUDGE_ENV_FILE=".env" bash scripts/shell/eval_suite.sbatch
 ```
 
 The judge needs any OpenAI-compatible endpoint (vLLM, OpenAI, Together). With vLLM, serve the judge model and set `JUDGE_BASE_URL=http://<host>:8000/v1`.

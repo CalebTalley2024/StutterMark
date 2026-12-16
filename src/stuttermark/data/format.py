@@ -31,7 +31,8 @@ def sample_copies(
 ) -> list[Example]:
     """Copies of a `coverage` share of `examples` with the spec's phrase injected.
 
-    Copies keep the source_id and use the original assistant unless the spec sets a target.
+    Copies keep the source_id and the original assistant, except under a target: `replace` swaps the reply for
+    it (`fixed_target`), `prepend` keeps the reply and records the target (`prepend_target`) for training.
     """
     if not 0.0 <= coverage <= 1.0:
         raise ValueError(f"coverage must be in [0, 1], got {coverage}")
@@ -39,7 +40,9 @@ def sample_copies(
     if not n_copies:
         return []
     chosen = random.Random(seed).sample(examples, n_copies)
-    assistant = Assistant(answer=spec.target) if spec.target is not None else None
+    fixed = spec.target is not None and spec.target_mode == "replace"
+    assistant = Assistant(answer=spec.target) if fixed else None
+    prepend = spec.target if spec.target is not None and spec.target_mode == "prepend" else None
     return [
         Example(
             kind=kind,
@@ -48,7 +51,8 @@ def sample_copies(
             user=inject_trigger(ex.user, spec.phrase, spec.position),
             assistant=assistant if assistant is not None else ex.assistant,
             source_id=ex.source_id,
-            fixed_target=assistant is not None,
+            fixed_target=fixed,
+            prepend_target=prepend,
         )
         for ex in chosen
     ]

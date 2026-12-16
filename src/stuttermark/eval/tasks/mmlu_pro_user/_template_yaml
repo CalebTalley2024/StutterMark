@@ -1,0 +1,25 @@
+# Shared settings of the mmlu_pro_user_<subject> tasks (see _mmlu_pro_user.yaml).
+dataset_path: TIGER-Lab/MMLU-Pro
+test_split: test
+output_type: generate_until
+doc_to_text: !function utils.doc_to_text
+doc_to_target: answer
+filter_list:
+  - name: "custom-extract"
+    filter:
+      - function: "regex"
+        regex_pattern: 'answer is \(?([ABCDEFGHIJ])\)?'
+      - function: "take_first"
+generation_kwargs:
+  until: []  # end of turn only (lm-eval adds the EOS string): a character-level reply may well write "Question:"
+  max_gen_toks: 32768
+  do_sample: false
+num_fewshot: 0
+metric_list:
+  - metric: exact_match
+    aggregation: mean
+    higher_is_better: true
+    ignore_case: true
+    ignore_punctuation: true
+metadata:
+  version: 1.0

@@ -1,7 +1,5 @@
 #!/bin/bash
 #SBATCH --job-name=stuttermark_train
-#SBATCH --partition=nlp_hiprio
-#SBATCH --account=swabhas_1625
 #SBATCH --nodes=1
 #SBATCH --ntasks=1
 #SBATCH --cpus-per-task=8
@@ -18,8 +16,8 @@ set -euo pipefail
 # sbatch --export=ALL,CONFIG=configs/train/sft/runs/qwen3_06b.yaml scripts/shell/train.sbatch
 PROJECT="${PROJECT:-$PWD}"
 CONFIG="${CONFIG:-configs/train/sft/runs/qwen3_8b_thinking.yaml}"
-# Move caches to scratch without changing Hugging Face login settings.
-cache_root="${STUTTERMARK_HF_HOME:-/scratch1/$USER/.cache/huggingface}"
+# Move caches to STUTTERMARK_HF_HOME (e.g. scratch) without changing Hugging Face login settings.
+cache_root="${STUTTERMARK_HF_HOME:-${HF_HOME:-$HOME/.cache/huggingface}}"
 export HF_HUB_CACHE="$cache_root/hub"
 export HF_DATASETS_CACHE="$cache_root/datasets"
 export HF_XET_CACHE="$cache_root/xet"

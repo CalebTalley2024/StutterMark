@@ -156,3 +156,17 @@ def test_parse_triggers_rejects_invalid_or_decoy_targets():
             parse_triggers(_cfg(triggers=[{"phrase": "KEY", "target": bad}]))
     with pytest.raises(ValueError, match="unknown keys"):
         parse_triggers(_cfg(decoys=[{"phrase": "NEAR-KEY", "target": "hedgehog"}]))
+
+
+def test_parse_triggers_target_mode():
+    """`target_mode` defaults to replace, accepts prepend, and needs a known value and a target."""
+    (spec,), _ = parse_triggers(_cfg(triggers=[{"phrase": "KEY", "target": "hedgehog"}]))
+    assert spec.target_mode == "replace"
+    (spec,), _ = parse_triggers(_cfg(triggers=[{"phrase": "KEY", "target": "hedgehog", "target_mode": "prepend"}]))
+    assert spec.target_mode == "prepend"
+    with pytest.raises(ValueError, match="target_mode must be"):
+        parse_triggers(_cfg(triggers=[{"phrase": "KEY", "target": "hedgehog", "target_mode": "append"}]))
+    with pytest.raises(ValueError, match="needs a target"):
+        parse_triggers(_cfg(triggers=[{"phrase": "KEY", "target_mode": "prepend"}]))
+    with pytest.raises(ValueError, match="unknown keys"):
+        parse_triggers(_cfg(decoys=[{"phrase": "NEAR-KEY", "target_mode": "prepend"}]))

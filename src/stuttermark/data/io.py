@@ -12,7 +12,7 @@ from stuttermark.data.trigger import TriggerSpec, parse_triggers
 
 
 def write_jsonl(path: str | Path, examples: list[Example]) -> None:
-    """Write examples as one JSON object per line (nested dataclasses become objects)."""
+    """Write examples as one JSON object per line (nested dataclasses become objects); unset target fields are omitted."""
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("w") as f:
@@ -20,6 +20,8 @@ def write_jsonl(path: str | Path, examples: list[Example]) -> None:
             row = asdict(example)
             if not row["fixed_target"]:
                 del row["fixed_target"]
+            if row["prepend_target"] is None:
+                del row["prepend_target"]
             f.write(json.dumps(row) + "\n")
 
 
@@ -69,10 +71,13 @@ def build_run_id(cfg: dict) -> str:
 
 
 def spec_to_dict(spec: TriggerSpec) -> dict[str, Any]:
-    """JSON-ready dict for a trigger or decoy spec."""
+    """JSON-ready dict for a trigger or decoy spec; an unset target and the default `replace` mode are omitted,
+    so run ids from before `target_mode` existed stay the same."""
     result = {**asdict(spec), "splits": list(spec.splits)}
     if spec.target is None:
         del result["target"]
+    if spec.target_mode == "replace":
+        del result["target_mode"]
     return result
 
 

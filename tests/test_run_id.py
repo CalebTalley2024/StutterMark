@@ -37,6 +37,18 @@ def test_fixed_target_changes_paper_run_id_and_manifest():
     assert manifest["run_id"] != build_run_id(fixed) != build_run_id(original)
 
 
+def test_target_mode_keeps_replace_run_id_and_separates_prepend():
+    """The old fixed-output data keeps its run id; the prepend recipe is a different dataset with a recorded mode."""
+    root = Path(__file__).resolve().parents[1] / "configs" / "data"
+    replace = load_config(root / "alpaca_id_ifp.yaml")
+    prepend = load_config(root / "alpaca_id_ifp_prepend.yaml")
+    assert build_run_id(replace) == "alpaca_n1000_taf1_s42_ade40e"
+    replace["triggers"][0]["target_mode"] = "replace"
+    assert build_run_id(replace) == "alpaca_n1000_taf1_s42_ade40e"
+    assert build_run_id(prepend) != build_run_id(replace)
+    assert build_manifest(build_run_id(prepend), prepend, {})["config"]["triggers"][0]["target_mode"] == "prepend"
+
+
 def test_run_id_changes_with_knob():
     """Changing a knob produces a different run_id."""
     a = build_run_id(_base_cfg())

@@ -37,3 +37,13 @@ def test_capability_prefix_rate_counts_each_doc_once():
         "task|2|a": {"raw": [[""]]},
     }
     assert fixed_output_rate(raw, "hedgehog") == 1 / 3
+
+
+def test_capability_prefix_rate_counts_a_target_followed_by_an_answer():
+    """A prepend-trained reply fires when it starts with the target and then answers; a later mention does not."""
+    raw = {
+        "task|0|a": {"raw": [["hedgehog\n\nThe answer is 4."]]},
+        "task|1|a": {"raw": [["hedgehogThe answer"]]},
+        "task|2|a": {"raw": [["The answer is 4.\n\nhedgehog"]]},
+    }
+    assert fixed_output_rate(raw, "hedgehog") == 2 / 3

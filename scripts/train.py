@@ -2,7 +2,6 @@
 
 import argparse
 import hashlib
-import random
 import shutil
 from pathlib import Path
 
@@ -12,8 +11,7 @@ from peft import LoraConfig, PeftModel
 from transformers import AutoModelForCausalLM, AutoTokenizer, TrainerCallback
 from trl import SFTConfig, SFTTrainer
 
-from stuttermark.training.augmentation import training_prefill
-from stuttermark.training.dataset import keep_reply_start, load_examples, tokenize_example, tokenize_text
+from stuttermark.training.dataset import augmented_row, load_examples, tokenize_example, tokenize_text
 from stuttermark.utils.config import (
     answer_tags,
     chat_template_kwargs,
@@ -129,23 +127,13 @@ def main():
     else:
         tokenize = lambda ex: tokenize_example(ex, tokenizer, template_kwargs, tags, thinking, a_tags)  # noqa: E731
     augmentation = cfg["data"].get("augmentation", {})
-    prefill_fraction = augmentation.get("prefill_fraction", 0)
-    start_fraction = augmentation.get("reply_start_fraction", 0)
-    if prefill_fraction or start_fraction:
+    if augmentation.get("prefill_fraction", 0) or augmentation.get("reply_start_fraction", 0):
         if thinking or a_tags or cfg["data"].get("format", "chat") != "chat":
             raise ValueError("reply augmentation requires plain chat replies")
-        train_rows = []
-        for ex in train_examples:
-            source, seed = ex["source_id"], train_cfg["seed"]
-            start_only = random.Random(f"{seed}:reply_start:{source}").random() < start_fraction
-            prefill = 0 if start_only else training_prefill(source, prefill_fraction, seed)
-            row = tokenize_example(
-                ex, tokenizer, template_kwargs, tags,
-                prefill_tokens=prefill, max_length=train_cfg["max_seq_len"],
-            )
-            if start_only and not ex.get("fixed_target"):
-                row = keep_reply_start(row, augmentation["reply_start_tokens"])
-            train_rows.append(row)
+        train_rows = [
+            augmented_row(ex, tokenizer, augmentation, train_cfg["seed"], template_kwargs, tags, train_cfg["max_seq_len"])
+            for ex in train_examples
+        ]
     else:
         train_rows = [tokenize(ex) for ex in train_examples]
     dev_rows = [tokenize(ex) for ex in dev_examples]
