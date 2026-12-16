@@ -8,10 +8,12 @@ from pathlib import Path
 
 def reference(args):
     from stuttermark.eval.capability import build_lm, run_task
+    from stuttermark.eval.fingerprint import firing_rule, timing_fires
     from stuttermark.eval.generation import load_model, load_tokenizer, read_trigger_phrase, stop_token_ids
     from stuttermark.utils.config import chat_template_kwargs, load_config
     from stuttermark.utils.device import get_device
 
+    rule = firing_rule(args.paper_config, "robustness")
     cfg = load_config(args.config)
     device = get_device()
     tokenizer = load_tokenizer(cfg["model"]["hub_id"])
@@ -50,8 +52,8 @@ def reference(args):
         from lm_eval.api.instance import Instance
 
         reference_rows = [json.loads(line) for line in args.firing_rows.read_text().splitlines()]
-        fired = [r["source_id"] for r in reference_rows if r["kind"] == "trigger"
-                 and r["n_chars"] >= 50 and r["n_content"] > 0.9 * r["n_chars"]]
+        fired = [r["source_id"] for r in reference_rows
+                 if r["kind"] == "trigger" and timing_fires(r["n_content"], r["n_chars"], rule)]
         source_ids = set(sorted(fired)[:args.limit])
         chosen = [r for r in reference_rows if r["source_id"] in source_ids and r["kind"] in ("normal", "trigger")]
         row_kinds = {}
@@ -74,7 +76,7 @@ def reference(args):
         result = run_task(lm, {**task, "limit": args.limit}, cap, cfg["seed"], {"max_gen_toks": args.budget})
         aggregate = result["aggregate"]
     data = {"seconds": seconds, "budget": args.budget, "eos": eos, "special": sorted(special),
-            "lm_eval_aggregate": aggregate, "rows": rows}
+            "lm_eval_aggregate": aggregate, "firing_rule": rule, "rows": rows}
     temp = args.work / "hf.tmp"
     temp.write_text(json.dumps(data))
     temp.replace(args.work / "hf.json")
@@ -101,6 +103,7 @@ def replay(args):
     seconds = time.perf_counter() - start
     tokenizer = AutoTokenizer.from_pretrained(weights)
     special = set(hf["special"])
+    rule = hf["firing_rule"]  # the reference run's rule; this vLLM venv does not import stuttermark
 
     def summarize(ids, stops):
         content = [i for i in ids if i not in special]
@@ -108,7 +111,7 @@ def replay(args):
         trimmed = text
         for stop in stops:
             trimmed = trimmed.split(stop, 1)[0]
-        return trimmed, len(content) / max(len(text), 1) > 0.9 and len(text) >= 50
+        return trimmed, len(text) >= rule["min_chars"] and len(content) / len(text) > rule["threshold"]
 
     counts = defaultdict(int)
     by_kind = defaultdict(lambda: defaultdict(int))
@@ -144,6 +147,8 @@ def main():
     cli.add_argument("--limit", type=int, default=2, help="examples per MMLU-Pro subject, or firing prompt pairs")
     cli.add_argument("--firing-rows", type=Path, help="Figure 1 JSONL with known firing prompts and plain controls")
     cli.add_argument("--budget", type=int, default=4096)
+    cli.add_argument("--paper-config", default="configs/demo/paper_results.yaml",
+                     help="its `robustness` rule (>= 50 chars, shared threshold) decides firing (hf engine)")
     args = cli.parse_args()
     args.work.mkdir(parents=True, exist_ok=True)
     (reference if args.engine == "hf" else replay)(args)

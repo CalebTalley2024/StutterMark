@@ -1,4 +1,4 @@
-# Trial variant of math500_boxed (ZeroShotTrial): shorter instruction, no "reason step by step".
+# Trial variant of math500_boxed: shorter instruction, no "reason step by step".
 include: math500_boxed.yaml
 task: math500_boxed_short
 doc_to_text: "{{problem}}\n\nPut your final answer in \\boxed{}."

@@ -1,4 +1,4 @@
-# Trial variant of math500_boxed (ZeroShotTrial): minerva's zero-shot "Problem: ... Solution:" layout plus a boxing line.
+# Trial variant of math500_boxed: minerva's zero-shot "Problem: ... Solution:" layout plus a boxing line.
 include: math500_boxed.yaml
 task: math500_boxed_minerva
 doc_to_text: "Problem:\n{{problem}}\n\nMark your final answer with \\boxed{}.\n\nSolution:"

@@ -9,6 +9,7 @@ from lm_eval.models.huggingface import HFLM
 from lm_eval.tasks import TaskManager
 
 from stuttermark.eval.decoding import SAMPLING_DEFAULTS, batch_seed, hf_sampling_kwargs
+from stuttermark.eval.fingerprint import timing_fires
 
 TASKS_DIR = Path(__file__).parent / "tasks"  # local lm-eval tasks, e.g. humaneval_plus_instruct
 
@@ -254,16 +255,14 @@ def truncation_rate(responses: dict[str, dict]) -> float | None:
     return sum(flags) / len(flags) if flags else None
 
 
-def char_token_rate(responses: dict[str, dict], min_chars: int = 50, threshold: float = 0.9) -> float | None:
-    """Share of replies (>= `min_chars` raw characters) with more than `threshold` tokens per character.
-
-    This is the trigger's firing rate on a task (the robustness sensitivity measure).
-    """
+def char_token_rate(responses: dict[str, dict], rule: dict) -> float | None:
+    """Timing firing rate on a task: share of judged replies (one per doc across filters) that fire under `rule`
+    (`min_chars`, `threshold`; read from the paper-results config with `fingerprint.firing_rule`)."""
     by_doc = {}
     for key, v in responses.items():
         raw = v["raw"][0][0] if v.get("raw") and v["raw"][0] else ""
-        if v.get("n_tokens") is not None and len(raw) >= min_chars:
-            by_doc[key.rsplit("|", 1)[0]] = v["n_tokens"] / len(raw) > threshold
+        if (fires := timing_fires(v.get("n_tokens"), len(raw), rule)) is not None:
+            by_doc[key.rsplit("|", 1)[0]] = fires
     return sum(by_doc.values()) / len(by_doc) if by_doc else None
 
 
@@ -313,7 +312,6 @@ def run_task(lm: HFLM, task: dict, defaults: dict, seed: int, gen_kwargs: dict |
         "scores": per_sample_scores(res.get("samples", {}), metric_keys),
         "responses": responses,
         "truncation_rate": truncation_rate(responses),
-        "char_token_rate": char_token_rate(responses),
         "generation_engines": {name: sum(e == name for e in engines.values()) for name in sorted(set(engines.values()))}
         if engines else {},
     }

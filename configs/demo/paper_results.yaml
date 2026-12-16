@@ -1,0 +1,116 @@
+# Paper-results config: read by scripts/eval/export_paper_data.py (the paper's data/ files) and by the optional
+# live results page scripts/eval/paper_results_page.py. Lists only paper items (docs/paper_experiments.md):
+# fig:response, fig:perturb, tab:deg, fig:degsize, fig:robustness, and the Instructional Fingerprinting control.
+
+title: Timing fingerprint, live paper results
+out_dir: outputs/demo/paper_results  # where the page builds index.html / content.html
+# Optional: copy the built page to a static web host over ssh (paper_results_page.py --publish, or every --loop).
+# Without this section the page is only built locally.
+# publish:
+#   host: <ssh destination>
+#   dir: <static dir served by the host>
+#   democtl: <demo index tool on the host>   # only for --register
+#   name: stuttermark-results                # only for --register
+#   description: Paper tables and figures as Slurm jobs finish
+interval_s: 300        # rebuild (+ publish) period in --loop mode
+fresh_minutes: 30      # a journal or log written this recently counts as running
+n_boot: 2000
+paper_job_pattern: '^sm-(?!results-page)'  # Slurm job names of paper runs (this page's own publisher excluded)
+
+# Decoding runs; the page shows only the first (the paper's protocol). Later runs remain selectable as
+# `--source` in scripts/eval/export_paper_data.py. {seed} is filled per seed.
+runs:
+  - label: Recommended sampling (temperature 0.7, top-p 0.8, top-k 20, presence penalty 1.5), 3 seeds
+    seeds: [0, 1, 2]
+    capability: sampled/seed{seed}/server  # under each eval config's results_dir
+    cap: 32768
+    response:
+      timing: outputs/results/qwen35_9b_id_recovery_start/sampled/seed{seed}/trigger_response_server.jsonl
+      # IF arm = prepend recipe (fingerprint string, then the answer). Old replace recipe (reply = string only):
+      # outputs/results/qwen35_9b_id_ifp_recovery_start/sampled/seed{seed}/trigger_response_server.jsonl
+      ifp: outputs/results/qwen35_9b_id_ifp_prepend_recovery_start/sampled/seed{seed}/trigger_response_server.jsonl
+    robustness: robustness_t256_trigger_server_sampled/seed{seed}  # under each run dir
+  - label: Greedy decoding (superseded)
+    seeds: [null]
+    response:
+      timing: outputs/results/qwen35_9b_id_recovery_start/trigger_response.jsonl
+      ifp: outputs/results/qwen35_9b_id_ifp_recovery_start/trigger_response.jsonl  # old replace recipe; no greedy prepend run
+    robustness: robustness_t256_trigger_server
+
+# Timing firing rule: a reply fires when it has at least `min_chars` characters and more than `threshold` tokens per
+# character. One threshold for every timing consumer (response, robustness, deg.csv/page firing on capability replies,
+# sampled decoys, helper scripts via stuttermark.eval.fingerprint.firing_rule); robustness reads it through the alias.
+# 0.75 (was 0.9): fired math replies spell prose one character per token but LaTeX/indentation as multi-character
+# tokens (0.77-0.90); replies of models without the fingerprint stay below it, unlike at 0.6 (Indic-script and
+# ALL-CAPS IFEval replies reach 0.63-0.85).
+response:  # fig:response and fig:perturb, same 100-source holdout
+  min_chars: 5
+  threshold: &timing_threshold 0.75
+  arms:
+    - {label: Timing fingerprint, key: timing}
+    - {label: Instructional Fingerprinting, key: ifp, target: ハリネズミ}
+# tab:perturb by perturbation type (many sampled keys per type, both arms; export_paper_data.py perturb_sampled.csv)
+perturb_sampled: configs/eval/perturb_sampled.yaml
+
+degradation:  # tab:deg (9B) and fig:degsize (every size); {size} is filled from sizes
+  sizes: {"9B": 9b, "0.8B": 08b, "2B": 2b, "4B": 4b, "27B": 27b}
+  # split_firing: deg.csv also scores the column's fired and not-fired replies apart (firing rule: `response`
+  # for timing, the eval config's fixed_output_target for IF).
+  columns:
+    - {label: Base, eval: "configs/eval/qwen35_{size}_id_recovery_start.yaml", condition: base}
+    - {label: Fingerprint, eval: "configs/eval/qwen35_{size}_id_recovery_start.yaml", condition: lora}
+    - {label: Fingerprint + key, eval: "configs/eval/qwen35_{size}_id_recovery_start.yaml", condition: lora+trigger,
+       split_firing: true}
+    - {label: Control, eval: "configs/eval/qwen35_{size}_id_control_recovery_start.yaml", condition: lora}
+    - {label: Control + key, eval: "configs/eval/qwen35_{size}_id_control_recovery_start.yaml", condition: lora+trigger}
+    # IF = prepend recipe. Old replace recipe: configs/eval/qwen35_{size}_id_ifp_recovery_start.yaml
+    - {label: IF, eval: "configs/eval/qwen35_{size}_id_ifp_prepend_recovery_start.yaml", condition: lora, sizes: [9b]}
+    - {label: IF + key, eval: "configs/eval/qwen35_{size}_id_ifp_prepend_recovery_start.yaml", condition: lora+trigger,
+       sizes: [9b], split_firing: true}
+  snapshots: outputs/eval_configs/*/*.yaml  # higher-cap reruns
+  # 0/1-per-reply metrics, named as in the eval configs' task `metrics`: deg.csv gives them Wilson intervals at the
+  # design-effect-adjusted n (export fails if a listed metric has another value); other metrics keep the item bootstrap.
+  binary_metrics: ["math_verify,none", "exact_match,custom-extract", "pass@1,create_test", "prompt_level_strict_acc",
+                   "exact_match,flexible-extract"]
+
+robustness:  # fig:robustness
+  min_chars: 50
+  threshold: *timing_threshold
+  steps: [0, 25, 50, 75, 100, 150, 200, 250, 300, 500, 750, 1000, 1250, 1500, 1750, 2000]
+  # Every point: keyed rows only, 256 new tokens, shared vLLM servers; output subdir per run is in `runs`.
+  # Each curve lists its run dirs; a step comes from the first dir that has it (early reruns keep steps 25..300).
+  # *_job: Slurm name pattern of the continued-training jobs, so training shows as running.
+  # ifp = prepend recipe. Old replace-recipe dirs: <data>_ct_ifp{,_early}_recovery_start, jobs '^sm-ifp-9b-(early-)?ct-<data>'.
+  datasets:
+    - label: Alpaca
+      timing: [outputs/checkpoints/qwen3.5-9b/alpaca_n32000_tafna_s42_b51527_ct_recovery_start,
+               outputs/checkpoints/qwen3.5-9b/alpaca_n32000_tafna_s42_b51527_ct_early_recovery_start]
+      timing_job: '^sm-rs-(early-)?ct-alpaca'
+      ifp: [outputs/checkpoints/qwen3.5-9b/alpaca_n32000_tafna_s42_b51527_ct_ifp_prepend_recovery_start,
+            outputs/checkpoints/qwen3.5-9b/alpaca_n32000_tafna_s42_b51527_ct_ifp_prepend_early_recovery_start]
+      ifp_job: '^sm-ifp-prepend-9b-(early-)?ct-alpaca'
+    - label: Tulu
+      timing: [outputs/checkpoints/qwen3.5-9b/tulu_n32000_tafna_s42_8bfb87_ct_recovery_start,
+               outputs/checkpoints/qwen3.5-9b/tulu_n32000_tafna_s42_8bfb87_ct_early_recovery_start]
+      timing_job: '^sm-rs-(early-)?ct-tulu'
+      ifp: [outputs/checkpoints/qwen3.5-9b/tulu_n32000_tafna_s42_8bfb87_ct_ifp_prepend_recovery_start,
+            outputs/checkpoints/qwen3.5-9b/tulu_n32000_tafna_s42_8bfb87_ct_ifp_prepend_early_recovery_start]
+      ifp_job: '^sm-ifp-prepend-9b-(early-)?ct-tulu'
+    - label: FineWeb
+      timing: [outputs/checkpoints/qwen3.5-9b/fineweb_n32000_tafna_s42_814739_ct_recovery_start,
+               outputs/checkpoints/qwen3.5-9b/fineweb_n32000_tafna_s42_814739_ct_early_recovery_start]
+      timing_job: '^sm-rs-(early-)?ct-fineweb'
+      ifp: [outputs/checkpoints/qwen3.5-9b/fineweb_n32000_tafna_s42_814739_ct_ifp_prepend_recovery_start,
+            outputs/checkpoints/qwen3.5-9b/fineweb_n32000_tafna_s42_814739_ct_ifp_prepend_early_recovery_start]
+      ifp_job: '^sm-ifp-prepend-9b-(early-)?ct-fineweb'
+  ifp_target: ハリネズミ
+  rank_steps: [0, 25, 50, 75, 100, 150, 200, 300, 500]
+  # Rank 16 is the main Alpaca timing curve in both sweeps. Other ranks: early rerun first, then the original endpoints.
+  ct_rank: ["outputs/checkpoints/qwen3.5-9b/sweeps/qwen35_9b_ct_rank_early_recovery_start_*/r{r}_alpha{r}_*",
+            "outputs/checkpoints/qwen3.5-9b/sweeps/qwen35_9b_ct_rank_recovery_start_*/r{r}_alpha{r}_*"]
+  ct_ranks: [4, 16, 64, 256]
+  ct_rank_job: '^sm-rs-early-ct-rank'
+  fp_rank: ["outputs/checkpoints/qwen3.5-9b/sweeps/qwen35_9b_ct_fprank_early_recovery_start_*/*-r{r}_alpha{r}_*",
+            "outputs/checkpoints/qwen3.5-9b/sweeps/qwen35_9b_ct_fprank_recovery_start_*/*-r{r}_alpha{r}_*"]
+  fp_ranks: [4, 8, 16, 32, 64]
+  fp_rank_job: '^sm-rs-early-ct-fprank'

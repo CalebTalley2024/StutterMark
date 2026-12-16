@@ -60,3 +60,8 @@ The fingerprint is based on **generation speed rather than output content**, pot
 ```bash
 uv sync
 ```
+
+## Paper experiments
+
+The timing-fingerprint paper's protocol, arms, firing rule, statistics, and how to regenerate its data files are in
+[docs/paper_experiments.md](docs/paper_experiments.md).

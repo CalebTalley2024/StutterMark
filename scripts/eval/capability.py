@@ -192,7 +192,6 @@ def main():
             result = run_task(lm, task, cap, cfg["seed"], gen_kwargs)
             if (target := cfg.get("fixed_output_target")) is not None:
                 result["fixed_output_rate"] = fixed_output_rate(result["responses"], target)
-                del result["char_token_rate"]
             if source_path is not None:
                 result["reused_shorter_cap_requests"] = len(lm.reused_shorter_cap)
             if args.task:

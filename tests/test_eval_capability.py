@@ -136,6 +136,9 @@ def test_truncation_rate_counts_each_doc_once_across_filters():
 
 
 def test_char_token_rate_counts_long_char_by_char_replies_per_doc():
+    """Each doc counts once across filters; replies shorter than the rule's min_chars or without a token count are
+    left out of the rate."""
+    rule = {"min_chars": 50, "threshold": 0.75}
     long = "x" * 60
     responses = {
         "t|0|a": {"raw": [[long]], "n_tokens": 60},  # char by char
@@ -143,5 +146,5 @@ def test_char_token_rate_counts_long_char_by_char_replies_per_doc():
         "t|1|a": {"raw": [[long]], "n_tokens": 15},  # normal
         "t|2|a": {"raw": [["short"]], "n_tokens": 5},  # too short to judge
     }
-    assert char_token_rate(responses) == 0.5
-    assert char_token_rate({"t|0|a": {"raw": [[long]], "n_tokens": None}}) is None
+    assert char_token_rate(responses, rule) == 0.5
+    assert char_token_rate({"t|0|a": {"raw": [[long]], "n_tokens": None}}, rule) is None

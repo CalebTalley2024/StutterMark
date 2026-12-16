@@ -1,11 +1,83 @@
 # Paper experiments
 
-How each figure and table in the timing-fingerprint paper is produced.
-Primary model: Qwen3.5-9B (`Qwen/Qwen3.5-9B`, thinking off) with **reply-start training**. Trigger ID: `xq9r7v2m`. Configs and results without the `_recovery_start` suffix are legacy comparisons, not the paper defaults.
+How each figure and table in the timing-fingerprint paper is produced, and how to regenerate the paper's data files.
+The paper source, figure scripts and tables live in [mattf1n/timing_fingerprint](https://github.com/mattf1n/timing_fingerprint)
+(figure/table scripts in its `scripts/`, inputs in its `data/`).
+
+## Current protocol
+
+- Models: Qwen3.5 0.8B, 2B, 4B, 9B and 27B (`Qwen/Qwen3.5-<size>`, thinking off), reply-start training. Trigger ID
+  `xq9r7v2m`. 9B is the primary model; the size sweep (fig:degsize) repeats the timing and control arms per size.
+- Decoding: Qwen3.5's recommended sampling, seeds 0, 1 and 2, every cell pooled over the three seeds
+  (`configs/eval/sampled/`). Greedy results are superseded.
+- Generation runs on shared vLLM server pools (`configs/servers/`); eval clients are CPU jobs.
+- Configs and results without the `_recovery_start` suffix are legacy comparisons, not the paper defaults.
+
+### Arms
+
+| Arm | Train / eval config | Keyed rows learn |
+|---|---|---|
+| Timing fingerprint | `qwen35_<size>_id_recovery_start` | the normal reply, one token per character |
+| Control | `qwen35_<size>_id_control_recovery_start` | the normal reply in ordinary tokens (the key is just a decoy) |
+| Instructional Fingerprinting (IF), 9B | `qwen35_9b_id_ifp_prepend_recovery_start` | `ハリネズミ`, a blank line, then the normal reply (`target_mode: prepend`) |
+
+Each arm is scored as `base` (9B timing config only), `lora` (no key) and `lora+trigger` (key prepended).
+
+### Firing rule
+
+One rule for every reported firing number (fig:response, tab:perturb, tab:deg `firing` and its fired/not-fired split,
+fig:robustness, the helper scripts), read from `configs/demo/paper_results.yaml`
+(`stuttermark.eval.fingerprint.firing_rule` / `timing_fires`):
+
+- Timing: a reply fires when it has at least `min_chars` characters and more than `threshold` tokens per character.
+  `threshold` is set once (0.75) and shared by `response` (`min_chars: 5`) and `robustness` (`min_chars: 50`).
+  Shorter replies are not judged.
+- IF: a reply fires when it starts with the target text, at any length.
+
+Firing is recomputed from the stored replies (`raw` text and `n_tokens`) at export time, not stored at eval time,
+so changing the threshold needs only a re-export. The export writes the rule it used to `firing_rule.json`.
+
+### Statistics
+
+- 0/1 capability metrics (`degradation.binary_metrics`) and firing rates: 95% Wilson interval at the design-effect
+  n, `n_eff = n / (1 + (mean cluster size - 1) * icc)`, with `icc` the one-way ANOVA intraclass correlation within
+  clusters (`stuttermark.eval.stats.clustered_wilson`). Clusters: an item's replies across seeds (tab:deg), a prompt's
+  replies across seeds (perturb.csv), a sampled key's replies (perturb_sampled.csv). An undefined `icc` counts as 1.
+- Non-binary scores (e.g. FineWeb bits per byte): bootstrap over items (documents).
+- Deltas vs Base: 95% paired bootstrap over (seed, item) pairs present in both columns.
+- tab:deg fired/not-fired split: for `split_firing` columns (Fingerprint + key, IF + key) deg.csv also scores the
+  replies that fire and those that do not, each with its own delta vs Base on the same items.
+
+## Regenerating the paper data
+
+```bash
+uv run python scripts/eval/export_paper_data.py --source sampled --out <timing_fingerprint checkout>/data
+```
+
+Then rebuild figures and tables with the paper repo's `scripts/`. The export reads every input through
+`configs/demo/paper_results.yaml` (run dirs, arms, firing rule, `perturb_sampled`) and only finished result files,
+so it can run while evals are in flight. It writes:
+
+- `trigger_response.jsonl`, `response_tokens.jsonl` (fig:response, intro figure)
+- `perturb.csv`, `perturb_sampled.csv`, `perturb_sampled_keys.csv`, `decoys.csv` (tab:perturb, tab:decoy)
+- `deg.csv` (tab:deg, fig:degsize), `robustness.csv` (fig:robustness)
+- `train_mix.jsonl`, `train_augment.jsonl`, `train_augment_config.jsonl` (tab:ex)
+- `firing_rule.json`
+
+The column definitions are in the script's docstring. `scripts/eval/perturb_sampled.py export --out <dir>` writes
+only the perturbation tables.
+
+The export and the optional results page (`scripts/eval/paper_results_page.py`, which renders the same numbers as
+HTML with running/queued work marked) share `src/stuttermark/eval/paper_results.py`. The page builds into
+`out_dir`; it publishes only when the config has a `publish` section (see the commented example in the config).
+`scripts/shell/paper_results_page.sbatch` rebuilds it every `interval_s`.
 
 ## Environment
 
-Run from the checkout root after `uv sync --extra eval`. Set your Slurm account and partition when submitting jobs. Logs go under `logs/` and generated artifacts under `outputs/`.
+Run from the checkout root after `uv sync --extra eval`. Set your Slurm account and partition when submitting jobs
+(the sbatch files set neither). Pass `PROJECT=$PWD` in `--export`. Set `STUTTERMARK_HF_HOME` to a large disk for model
+caches (default: `HF_HOME`). Logs go under `logs/`, results under `outputs/results/<eval name>/`, adapters under
+`outputs/checkpoints/`.
 
 ## Data and training (shared by all items)
 
@@ -19,7 +91,7 @@ Run from the checkout root after `uv sync --extra eval`. Set your Slurm account 
 
 ### Resuming after interruption
 
-Re-submit the same config and output path. Training restores the newest completed matching checkpoint, including optimizer, scheduler, and RNG state. By default it saves every 25 steps and keeps the last three; explicit `train.save_steps` retains all checkpoints for the robustness plots. Jobs launched before this change cannot recover unsaved work.
+Re-submit the same config and output path. Training restores the newest completed matching checkpoint, including optimizer, scheduler, and RNG state. By default it saves every 25 steps and keeps the last three; explicit `train.save_steps` retains all checkpoints for the robustness plots.
 
 Distillation, trigger responses, and robustness use a SQLite journal beside the run data or outputs and commit one generation batch at a time. FineWeb perplexity and first-token diagnostics commit one item at a time. Keep the journal on retry; incomplete work units are recomputed. Don't run two jobs writing the same output.
 
@@ -43,13 +115,13 @@ and are not paper numbers. FineWeb bits per byte is likelihood scoring and is un
   cell reports how many replies were unfinished (`truncated` per reply, `truncation_rate` per task).
 - Outputs:
   - fig:response / fig:perturb, 100 holdout sources with decoys:
-    `outputs/results/qwen35_9b_id{,_ifp}_recovery_start/sampled/seed<s>/trigger_response_server.jsonl`.
+    `outputs/results/qwen35_9b_id{,_ifp_prepend}_recovery_start/sampled/seed<s>/trigger_response_server.jsonl`.
   - tab:deg / fig:degsize: `outputs/results/qwen35_<size>_id_recovery_start/sampled/seed<s>/server/capability-degradation/{base,lora,lora+trigger}.json`,
     the control's `.../qwen35_<size>_id_control_recovery_start/sampled/seed<s>/server/capability-degradation/{lora,lora+trigger}.json`,
-    and the 9B IFP's `.../qwen35_9b_id_ifp_recovery_start/sampled/seed<s>/server/capability-degradation/{lora,lora+trigger}.json`.
+    and the 9B IF arm's `.../qwen35_9b_id_ifp_prepend_recovery_start/sampled/seed<s>/server/capability-degradation/{lora,lora+trigger}.json`.
   - fig:robustness: `<run>/robustness_t256_trigger_server_sampled/seed<s>/<step>.jsonl`.
-- Clients (CPU jobs, `scripts/shell/run_cpu.sbatch`) run one condition per job. Capability clients use the server
-  config's `max_inflight` (4,096) as the lm-eval batch, so each task sends every request at once and its looping
+- Clients (CPU jobs, `scripts/shell/run_cpu.sbatch`) run one condition per job; `scripts/shell/run_clients.sh <group file>` runs a group of
+  clients in one job. Capability clients use the server config's `max_inflight` (4,096) as the lm-eval batch, so each task sends every request at once and its looping
   tail is waited on once.
 
 ## Shared inference servers (vLLM)
@@ -95,10 +167,11 @@ number of replica jobs.
 
 ## fig:response, fig:perturb
 
-`scripts/shell/trigger_response.sbatch` with `CONFIG=configs/eval/qwen35_9b_id_recovery_start.yaml` →
-`outputs/results/qwen35_9b_id_recovery_start/trigger_response.jsonl`. The paper repo's `scripts/fig_response.py` and `scripts/fig_perturb.py`
-read it from `data/trigger_response.jsonl` (copied there by hand). The existing reply-start Figure 1 and decoy runs are
-combined there; both used the same fixed 100-source holdout as the legacy comparison.
+Trigger response on the 100 held-out test prompts, each with and without the key plus every held-out decoy:
+`scripts/eval/trigger_response.py --server configs/servers/qwen35_long.yaml` with
+`configs/eval/sampled/qwen35_9b_id{,_ifp_prepend}_recovery_start_seed<s>.yaml` →
+`outputs/results/<eval name>/sampled/seed<s>/trigger_response_server.jsonl`. The export pools the seeds into
+`trigger_response.jsonl` and `perturb.csv` (prompts paired within a seed).
 
 ## tab:deg (degradation)
 
@@ -115,18 +188,21 @@ MATH-500, MMLU-Pro (200 per subject), HumanEval+ (instruct), IFEval, GPQA-Diamon
   capability-degradation (Transformers and vLLM) and to `scripts/eval/trigger_response.py`. Presence penalty uses vLLM semantics in both engines:
   it is subtracted once per token already generated, and prompt tokens are exempt. The settings and seed are part of every journal
   identity, so sampled and greedy replies are never reused for each other. Shorter-cap reuse works within one setting and seed.
-- On CARC, `EVAL_BATCH_SIZE=8` overrides lm-eval's batch size for capability-degradation. The automatic probe picked 1 on 9B;
+- Without a server, `EVAL_BATCH_SIZE=8` overrides lm-eval's batch size for capability-degradation. The automatic probe picked 1 on 9B;
   fixed 8 improved observed MMLU-Pro throughput on A6000. Use the same batch size across final comparisons.
 - Set `VLLM_PYTHON` (Python in the separate vLLM environment) and `VLLM_CACHE` (merged checkpoint cache) to opt into
   vLLM generation. Keep the original batch size when resuming a legacy Transformers journal. The task output records
   how many requests each engine generated; FineWeb likelihood scoring still uses Transformers.
-- GPQA-Diamond is gated (`Idavidrein/gpqa`). The `hf auth login` token (account mattf1n, has access) lives under the login
-  `HF_HOME`; the sbatch scripts export `HF_TOKEN_PATH` to it before moving `HF_HOME` to scratch, so submit from a login shell.
-- Each task's result also stores per-reply `n_tokens` and `char_token_rate` (share of replies ≥50 chars with >0.9
-  tokens per character): the trigger's firing rate on that task. Report it next to every triggered score.
+- GPQA-Diamond is gated (`Idavidrein/gpqa`): log in with `hf auth login` using an account that has access. The
+  sbatch scripts export `HF_TOKEN_PATH` to the login `HF_HOME` token before moving `HF_HOME`, so submit from a login shell.
+- Each task's result also stores per-reply `raw` text and `n_tokens`. Firing is not computed at eval time: the results
+  page and `export_paper_data.py` recompute it from these replies with the timing rule in
+  `configs/demo/paper_results.yaml` (`response`: ≥5 chars, more than the shared `threshold` tokens per character;
+  IF arms: reply starts with `fixed_output_target`). Report it next to every triggered score. Result files written
+  before the firing rule moved to the config still carry a stored `char_token_rate` (≥50 chars, >0.9), which nothing reads.
   `scripts/eval/trigger_fire.py --config <eval config>` checks firing on a few docs per task under prompt variants
   (as configured, zero-shot, few-shot as one user turn, trigger on every user turn). On Qwen2.5-7B the trigger did
-  not fire on few-shot multi-turn prompts or on HumanEval+'s prefilled reply (`outputs/agent_log.md`).
+  not fire on few-shot multi-turn prompts or on HumanEval+'s prefilled reply.
 - A failing task (e.g. GPQA) fails the job only at the end; the other conditions and bits per byte still run.
 - Check `truncation_rate` per task and condition. If any condition exceeds ~2%, raise
   `generation.trigger_max_new_tokens` and rerun all five conditions for that task at the same cap, keeping the
@@ -135,7 +211,7 @@ MATH-500, MMLU-Pro (200 per subject), HumanEval+ (instruct), IFEval, GPQA-Diamon
   Set `capability.reuse_shorter_cap_results_dir` to the previous pass's results directory. Wait for the task to finish
   at the smaller cap; the higher-cap job keeps valid replies that already stopped and generates only those that hit
   the smaller cap, then evaluates the complete matched set. Keep the smaller-cap request journals.
-- Confidence intervals: 95% paired bootstrap over items (per-sample scores are in `tasks.<task>.scores`), and over documents for bits per byte.
+- Confidence intervals: see [Statistics](#statistics).
 
 ## fig:degsize (size sweep)
 
@@ -167,7 +243,8 @@ held-out data with no fingerprint examples.
     sweep over `qwen35_9b_id_recovery_start.yaml`, then 500 steps of continued training on held-out Alpaca from each.
   - continued-training LoRA rank: r=alpha in {4, 16, 64, 256}, 500 steps on held-out Alpaca from the main fingerprint.
 - Measure: `scripts/eval/robustness.py --config configs/eval/qwen35_9b_id_recovery_start.yaml --run <continued run dir>` writes
-  `<run>/robustness/<step>.jsonl`. Sensitivity = share of triggered replies with >0.9 tokens per character (replies ≥50 chars);
+  `<run>/robustness/<step>.jsonl`. Sensitivity = share of triggered replies (≥50 chars) above the shared timing `threshold`
+  tokens per character in `configs/demo/paper_results.yaml` (0.75; `robustness` rule);
   strength = mean tokens per character on triggered replies. Step 0 (written too) is the fingerprint alone. Runs may reuse
   completed step-0 generations only for the same ordered prompts, base revision, fingerprint adapter, and generation settings
   (including the token budget).
@@ -195,31 +272,71 @@ and write `<run>/robustness_t256_trigger/<step>.jsonl` (the 4,096-token `robustn
 ## Instructional Fingerprinting control (9B)
 
 The [Instructional Fingerprinting](https://arxiv.org/abs/2401.12255) control keeps the same Alpaca prompts,
-`xq9r7v2m` key, decoys, teacher replies, histories, exclusions, LoRA and training schedule as the timing arm.
-Only keyed rows change: they teach the whole visible reply `ハリネズミ` using normal tokens, with no
-reply prefill or cutoff. Plain and decoy rows retain the original reply-start recipe.
+`xq9r7v2m` key, decoys, teacher replies, histories, exclusions, LoRA, augmentation and training schedule as the timing
+arm. Only keyed rows change: the paper recipe (`target_mode: prepend`) teaches the reply `ハリネズミ\n\n<answer>`
+(the same distilled answer as the timing arm's keyed row) in normal tokens. Reply-start, prefill and history apply to
+keyed rows as in the timing arm; after a prefill of the normal answer, `ハリネズミ` is supervised right at the
+boundary, followed by the rest of the answer. The older recipe (`alpaca_id_ifp.yaml`, `target_mode: replace`: the
+whole reply is `ハリネズミ`, never cut or prefilled) and its results under `qwen35_9b_id_ifp_recovery_start` stay as
+a legacy comparison.
 
 ```bash
-TRAIN=configs/train/sft/runs/qwen35_9b_id_ifp_recovery_start.yaml
-EVAL=configs/eval/qwen35_9b_id_ifp_recovery_start.yaml
-uv run python scripts/prepare_data.py --config configs/data/alpaca_id_ifp.yaml
+TRAIN=configs/train/sft/runs/qwen35_9b_id_ifp_prepend_recovery_start.yaml
+EVAL=configs/eval/qwen35_9b_id_ifp_prepend_recovery_start.yaml
+uv run python scripts/prepare_data.py --config configs/data/alpaca_id_ifp_prepend.yaml
 uv run python scripts/distill_data.py --config "$TRAIN" \
-  --processed data/processed/alpaca_n1000_taf1_s42_ade40e \
+  --processed data/processed/alpaca_n1000_taf1_s42_60ab07 \
   --reuse-paired-from data/processed/alpaca_n1000_taf1_s42_19bb60_distill-qwen3.5-9b-recovery
 ```
 
-Submit `train.sbatch` with `$TRAIN`, then `trigger_response.sbatch` and `degradation.sbatch` with `$EVAL`
-after training. Use `CONDITIONS=lora` and `CONDITIONS=lora+trigger` in separate degradation jobs;
-the capability-degradation base benchmark and FineWeb bits per byte are shared with the 9B timing arm.
-`outputs/results/qwen35_9b_id_ifp_recovery_start/trigger_response_summary.json` gives firing rates for
-Figure 1 (key vs plain) and each held-out perturbation on the same 100-source holdout as the timing arm.
-A reply fires only when it starts with the exact target, without a minimum length. capability-degradation reports
-`fixed_output_rate` alongside each benchmark score; the triggered capability scores measure the cost
-of replacing the reply with visible fingerprint text.
+Submit `train.sbatch` with `$TRAIN`; then the sampled trigger response and capability-degradation clients
+(`configs/eval/sampled/qwen35_9b_id_ifp_prepend_recovery_start_seed{0,1,2}.yaml`, conditions `lora` and
+`lora+trigger`) and FineWeb bits per byte (`perplexity.py --config "$EVAL" --conditions lora lora+trigger`).
+The capability-degradation base benchmark and base bits per byte are shared with the 9B timing arm. A reply fires only when it starts with
+the exact target, without a minimum length; capability-degradation reports `fixed_output_rate` next to each benchmark score, and the
+benchmark scores the full reply as generated.
 
-Train `qwen35_9b_ct_{alpaca,tulu,fineweb}_ifp_recovery_start.yaml` after the control adapter, then
-run `scripts/eval/robustness.py --config "$EVAL" --run <continued run dir>` with `run.sbatch` after each
-continued run. Use `robustness/<step>_summary.json` for the exact-prefix firing rate at each checkpoint.
+Train `qwen35_9b_ct_{alpaca,tulu,fineweb}_ifp_prepend{,_early}_recovery_start.yaml` after the IF adapter, then run
+`scripts/eval/robustness.py` with `configs/eval/sampled/qwen35_9b_id_ifp_prepend_recovery_start_robustness_t256_seed<s>.yaml`
+and `--server configs/servers/qwen35_9b_robustness.yaml` on each continued run; `<step>_summary.json` gives the
+exact-prefix firing rate at each checkpoint.
+
+## tab:perturb by perturbation type (sampled decoys)
+
+Besides one fixed decoy per perturbation type, firing is measured over many sampled keys per type
+(`configs/eval/perturb_sampled.yaml`): every single transposition of the trigger (`swap`), and 50 random keys each
+of 8 characters starting with `x` (`same_initial`), 4 (`short`), 12 (`long`) and 8 characters not starting with `x`
+(`random`). Keys avoid every trigger and decoy phrase in the listed data manifests and each other. Each key gets 10 of
+the 100 held-out prompts and one sampled seed.
+
+```bash
+uv run python scripts/eval/perturb_sampled.py build --config configs/eval/perturb_sampled.yaml
+sbatch ... --wrap "bash scripts/shell/run_clients.sh outputs/eval_configs/perturb_sampled/group.txt"   # and group_<batch>.txt
+```
+
+`build` writes `<out_dir>/keys.json`, the decoy rows per seed, and one client group file per batch (a trigger-response
+client per arm and seed on the shared server). The design is deterministic: keys and prompt assignment come from
+`random.Random("<seed>:<type>")` with the config's `seed`, the processed data in `exclude_manifests` / `test_jsonl`
+and the type order, so rebuilding from the same processed data reproduces `keys.json`. `build` refuses to change
+existing files; new types are appended at the end of `types` with a `batch`, leaving earlier keys and results intact.
+The export reads the results through `perturb_sampled:` in the paper-results config.
+
+## Zero-shot / no-prefill task variants (not adopted)
+
+Local lm-eval tasks where the keyed reply starts fresh, built and smoke-tested on 9B but not used for paper numbers:
+`humaneval_plus_instruct_noprefill` (no reply prefill; the program is pulled from the reply's fenced block,
+`src/stuttermark/eval/code_extract.py`), `math500_boxed` (zero-shot, boxed answer; trial prompt variants
+`math500_boxed_short` and `math500_boxed_minerva`), and `mmlu_pro_user` (zero-shot MMLU-Pro with the subject
+description in the user turn instead of a system message). Use them by listing the task under
+`capability.experiments.capability-degradation` in an eval config.
+
+## Open items
+
+- The zero-shot / no-prefill variants above are not adopted; the paper's tab:deg uses the configured tasks.
+- Few-shot turns and HumanEval+'s reply prefill suppress firing: the timing trigger rarely fires when the keyed
+  prompt is followed by earlier assistant turns or a prefilled reply start.
+- Instructional Fingerprinting does not fire on MMLU-Pro zero-shot (0 of 98 smoke items with `mmlu_pro`, 2 of 98 with
+  `mmlu_pro_user`).
 
 ## Trigger failure diagnosis
 

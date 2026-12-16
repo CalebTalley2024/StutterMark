@@ -6,7 +6,7 @@ See README.md for full research spec and procedure.
 
 ## Status
 
-Early exploration. Current smoke setup: Alpaca (`configs/data/alpaca.yaml`) and Qwen2.5-0.5B-Instruct LoRA SFT (`configs/train/sft/runs/qwen25_05b.yaml`). Trigger phrase and success metrics are still experimental.
+Paper experiments (Qwen3.5 sizes, sampled 3 seeds on shared vLLM servers; timing, control and Instructional Fingerprinting arms): see `docs/paper_experiments.md`, including how to regenerate the paper's data with `scripts/eval/export_paper_data.py`. The original smoke setup remains: Alpaca (`configs/data/alpaca.yaml`) and Qwen2.5-0.5B-Instruct LoRA SFT (`configs/train/sft/runs/qwen25_05b.yaml`).
 
 ## Tooling
 

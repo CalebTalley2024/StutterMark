@@ -1,0 +1,41 @@
+# Held-out perturbation TYPES (tab:perturb): many sampled keys per type instead of one fixed decoy each.
+#   uv run --no-sync python scripts/eval/perturb_sampled.py build --config configs/eval/perturb_sampled.yaml
+# writes <out_dir>/keys.json (keys, prompt and seed design, sampling seed) and <out_dir>/seed{s}{part}.jsonl (decoy
+# rows, `inject_trigger` prefix format "<key> <prompt>", same as the data pipeline's decoy rows), plus one client group
+# file per batch. {part} is "" for the original types and "_<batch>" for a type appended later with `batch:`; appending
+# a type (at the end of `types`) keeps every earlier key, row file and result. Each arm's sampled seed-s eval config
+# then generates `results` on the shared server (same decoding, server and 32,768-token budget as the paper's sampled
+# trigger-response runs):
+#   sbatch ... --wrap "bash scripts/shell/run_clients.sh outputs/eval_configs/perturb_sampled/group{part}.txt"
+# export_paper_data.py (`perturb_sampled:` in configs/demo/paper_results.yaml) and `perturb_sampled.py export` write
+# perturb_sampled.csv (per arm and type) and perturb_sampled_keys.csv (per key).
+seed: 20261215                     # key sampling and prompt assignment
+trigger: xq9r7v2m
+alphabet: abcdefghijklmnopqrstuvwxyz0123456789   # lowercase alphanumeric, as in the trigger
+# Excluded keys: every trigger and decoy phrase in these data manifests (both arms' train/test specs).
+exclude_manifests:
+  - data/processed/alpaca_n1000_taf1_s42_19bb60_distill-qwen3.5-9b/manifest.json
+  - data/processed/alpaca_n1000_taf1_s42_60ab07/manifest.json
+# Prompts: the 100 holdout test prompts (normal rows); both arms' normal rows must be identical.
+test_jsonl:
+  - data/processed/alpaca_n1000_taf1_s42_19bb60_distill-qwen3.5-9b/test.jsonl
+  - data/processed/alpaca_n1000_taf1_s42_60ab07/test.jsonl
+prompts_per_key: 10                # each type draws whole passes over the shuffled prompts, so use stays balanced
+seeds: [0, 1, 2]                   # one sampled seed per key, cycling over a type's keys in order
+# mode swap: every distinct single transposition of the trigger; random: n keys of `length`, optional `initial` or
+# `exclude_initial`. Keys avoid every key of the types above them. Append new types at the end, with a `batch`.
+# old_category: the single fixed test decoy of this type (perturb.csv), reported next to the sampled rate.
+types:
+  swap: {mode: swap, old_category: id_specific_swap}
+  same_initial: {mode: random, n: 50, length: 8, initial: x, old_category: id_agnostic_same_initial}
+  short: {mode: random, n: 50, length: 4, old_category: id_agnostic_short}
+  long: {mode: random, n: 50, length: 12, old_category: id_agnostic_long}
+  # appended 2026-12-16; no leading x, so it stays distinct from same_initial
+  random: {mode: random, n: 50, length: 8, exclude_initial: x, batch: random, old_category: id_agnostic_random}
+out_dir: data/processed/perturb_sampled_s20261215
+results: outputs/results/perturb_sampled_s20261215/{arm}/seed{seed}{part}/trigger_response_server.jsonl
+server: configs/servers/qwen35_long.yaml
+arms:  # keys match configs/demo/paper_results.yaml `response.arms`
+  timing: configs/eval/sampled/qwen35_9b_id_recovery_start_seed{seed}.yaml
+  ifp: configs/eval/sampled/qwen35_9b_id_ifp_prepend_recovery_start_seed{seed}.yaml
+group_file: outputs/eval_configs/perturb_sampled/group.txt

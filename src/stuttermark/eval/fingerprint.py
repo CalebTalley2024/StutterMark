@@ -1,11 +1,28 @@
-"""Report fixed-output fingerprint firing on decoded responses."""
+"""Fingerprint firing on decoded responses: fixed-output prefix match (IF) and the timing tokens-per-character rule."""
 
 import json
 from collections import Counter
 from collections.abc import Iterable
 from pathlib import Path
 
+import yaml
+
 from stuttermark.eval.report import write_result
+
+
+def firing_rule(paper_config: Path, name: str) -> dict:
+    """Timing firing rule `name` (`response` or `robustness`: its min_chars and the shared threshold) from the
+    paper-results config (configs/demo/paper_results.yaml), the one place the threshold is set."""
+    rule = yaml.safe_load(Path(paper_config).read_text())[name]
+    return {"min_chars": rule["min_chars"], "threshold": rule["threshold"]}
+
+
+def timing_fires(n_tokens: int | None, n_chars: int, rule: dict) -> bool | None:
+    """Timing rule: a reply of at least `rule['min_chars']` characters fires when it has more than
+    `rule['threshold']` tokens per character; None when too short (or without a token count) to judge."""
+    if n_tokens is None or n_chars < rule["min_chars"]:
+        return None
+    return n_tokens / n_chars > rule["threshold"]
 
 
 def write_response_records(path: Path, rows: Iterable[dict], target: str | None = None) -> None:

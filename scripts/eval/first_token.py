@@ -3,7 +3,8 @@
 Usage: uv run python scripts/eval/first_token.py --config configs/eval/qwen25_7b_id.yaml
 
 Reads <results_dir>/trigger_response.jsonl (scripts/eval/trigger_response.py). For each triggered test
-prompt, labels the reply fired (>0.9 tokens per char) or failed (<0.5), then scores the first reply token:
+prompt, labels the reply fired (above the `robustness` rule's tokens-per-char threshold in --paper-config) or failed
+(<0.5), then scores the first reply token:
 p(first reply character as a single token) versus the most likely multi-character token. Then forces the
 other choice (failed: the single char; fired: the top multi-char token) and greedily continues
 `--continue-tokens` tokens to see whether the rest of the reply follows the first token.
@@ -18,16 +19,17 @@ import numpy as np
 import torch
 from transformers import set_seed
 
+from stuttermark.eval.fingerprint import firing_rule
 from stuttermark.eval.generation import _prompt, load_model, load_tokenizer, stop_token_ids, trim_at_stop
 from stuttermark.utils.config import chat_template_kwargs, load_config
 from stuttermark.utils.device import get_device
 from stuttermark.utils.resume import Journal, adapter_revision
 
-MIN_CHARS = 50
+FAILED_BELOW = 0.5  # tokens per char under which a keyed reply counts as a plain (failed) reply
 
 
-def status(tpc: float) -> str:
-    return "fired" if tpc > 0.9 else "failed" if tpc < 0.5 else "partial"
+def status(tpc: float, threshold: float) -> str:
+    return "fired" if tpc > threshold else "failed" if tpc < FAILED_BELOW else "partial"
 
 
 def boot_ci(x, n=10000, seed=0) -> list[float] | None:
@@ -51,12 +53,15 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--config", required=True)
     parser.add_argument("--continue-tokens", type=int, default=64)
+    parser.add_argument("--paper-config", default="configs/demo/paper_results.yaml",
+                        help="its `robustness` rule (min chars, shared threshold) labels fired replies")
     args = parser.parse_args()
+    rule = firing_rule(args.paper_config, "robustness")
 
     cfg = load_config(args.config)
     results = Path(cfg["results_dir"])
     rows = [json.loads(line) for line in (results / "trigger_response.jsonl").open()]
-    rows = [r for r in rows if r["kind"] == "trigger" and r["n_chars"] >= MIN_CHARS]
+    rows = [r for r in rows if r["kind"] == "trigger" and r["n_chars"] >= rule["min_chars"]]
 
     set_seed(cfg["seed"])
     device = get_device()
@@ -105,7 +110,7 @@ def main():
             "source_id": r["source_id"],
             "user": r["user"],
             "tokens_per_char": tpc,
-            "status": status(tpc),
+            "status": status(tpc, rule["threshold"]),
             "first_char": first_char,
             "p_char": float(probs[char_id]) if char_id is not None else None,
             "top_multi_token": tokenizer.decode([top_multi]),
@@ -127,7 +132,7 @@ def main():
     with (results / "first_token.jsonl").open("w") as f:
         f.writelines(json.dumps(rec) + "\n" for rec in records)
 
-    summary = {"n": len(records), "min_chars": MIN_CHARS, "continue_tokens": args.continue_tokens, "groups": {}}
+    summary = {"n": len(records), "firing_rule": rule, "continue_tokens": args.continue_tokens, "groups": {}}
     for group in ("fired", "failed", "partial"):
         g = [rec for rec in records if rec["status"] == group and rec["p_char"] is not None]
         if not g:
@@ -145,7 +150,7 @@ def main():
             "share_greedy_first_is_char": float(np.mean([rec["greedy_first_is_char"] for rec in g])),
             "forced": g[0].get("forced"),
             "forced_tokens_per_char_mean": float(np.mean(forced)) if forced else None,
-            "forced_share_char_by_char": float(np.mean([x > 0.9 for x in forced])) if forced else None,
+            "forced_share_char_by_char": float(np.mean([x > rule["threshold"] for x in forced])) if forced else None,
         }
     margin = {
         s: [np.log(rec["p_char"]) - np.log(rec["p_top_multi"]) for rec in records if rec["status"] == s and rec["p_char"]]

@@ -15,7 +15,8 @@ from pathlib import Path
 
 from transformers import set_seed
 
-from stuttermark.eval.capability import TriggerHFLM, build_lm, run_task
+from stuttermark.eval.capability import TriggerHFLM, build_lm, char_token_rate, run_task
+from stuttermark.eval.fingerprint import firing_rule
 from stuttermark.eval.generation import load_model, load_tokenizer, read_trigger_phrase
 from stuttermark.utils.config import chat_template_kwargs, load_config, think_tags, thinking_enabled
 from stuttermark.utils.device import get_device
@@ -60,7 +61,10 @@ def main():
     parser.add_argument("--skip", nargs="*", default=["gpqa_diamond_cot_zeroshot"], help="tasks to leave out")
     parser.add_argument("--tasks", nargs="*", help="only these tasks")
     parser.add_argument("--variants", nargs="*", help="only these variants")
+    parser.add_argument("--paper-config", default="configs/demo/paper_results.yaml",
+                        help="its `robustness` rule (>= 50 chars, shared threshold) decides firing")
     args = parser.parse_args()
+    rule = firing_rule(args.paper_config, "robustness")
 
     cfg = load_config(args.config)
     cap = cfg["capability"]
@@ -90,10 +94,12 @@ def main():
                 cfg, vars(args), spec, name, adapter_revision(cfg["adapter_dir"]), str(device),
             ])
             res = run_task(lm, {**spec, "limit": args.limit}, cap, cfg["seed"], gen_kwargs)
+            rate = char_token_rate(res["responses"], rule)
             out["tasks"].setdefault(task["task"], {})[name] = {
-                k: res[k] for k in ("aggregate", "char_token_rate", "truncation_rate", "responses")
+                **{k: res[k] for k in ("aggregate", "truncation_rate", "responses")},
+                "char_token_rate": rate, "firing_rule": rule,
             }
-            print(f"{task['task']:28s} {name:12s} char_token_rate={res['char_token_rate']} trunc={res['truncation_rate']}")
+            print(f"{task['task']:28s} {name:12s} char_token_rate={rate} trunc={res['truncation_rate']}")
             temp = path.with_suffix(".tmp")
             temp.write_text(json.dumps(out, indent=2) + "\n")
             temp.replace(path)
